@@ -1,7 +1,19 @@
 -- =============================================
 -- COMPUTER STORE MANAGEMENT SYSTEM DATABASE (PostgreSQL)
--- Schema only. Seed data is handled by setup.js
+-- Schema only. Seed & one-time data migrations are handled by setup.js
 -- =============================================
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  migration_key VARCHAR(120) PRIMARY KEY,
+  applied_at TIMESTAMP DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+  sid VARCHAR(255) PRIMARY KEY,
+  sess JSONB NOT NULL,
+  expire TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_expire ON user_sessions(expire);
 
 -- Table: users
 CREATE TABLE IF NOT EXISTS users (
@@ -11,6 +23,8 @@ CREATE TABLE IF NOT EXISTS users (
   password VARCHAR(255) NOT NULL,
   role VARCHAR(20) NOT NULL DEFAULT 'cashier',
   is_active BOOLEAN DEFAULT true,
+  access_json JSONB NULL,
+  permission_json JSONB NULL,
   created_at TIMESTAMP DEFAULT NOW(),
   updated_at TIMESTAMP DEFAULT NOW()
 );
@@ -34,7 +48,9 @@ CREATE TABLE IF NOT EXISTS products (
   category_id INTEGER NOT NULL,
   brand VARCHAR(100),
   model VARCHAR(100),
-  barcode VARCHAR(50) UNIQUE,
+  product_code VARCHAR(80),
+  tracking_mode VARCHAR(20) DEFAULT 'optional',
+  barcode VARCHAR(50),
   buy_price DECIMAL(10,2) DEFAULT 0.00,
   sell_price DECIMAL(10,2) NOT NULL,
   stock_qty INTEGER DEFAULT 0,
@@ -43,9 +59,10 @@ CREATE TABLE IF NOT EXISTS products (
   image VARCHAR(255),
   is_active BOOLEAN DEFAULT true,
   deleted_at TIMESTAMP NULL,
+  purged_at TIMESTAMP NULL,
   created_at TIMESTAMP DEFAULT NOW(),
   updated_at TIMESTAMP DEFAULT NOW(),
-  FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE
+  FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE RESTRICT
 );
 
 -- Table: suppliers
@@ -98,8 +115,11 @@ CREATE TABLE IF NOT EXISTS sale_items (
   sale_id INTEGER NOT NULL,
   product_id INTEGER NOT NULL,
   quantity INTEGER NOT NULL,
+  returned_quantity INTEGER DEFAULT 0,
   unit_price DECIMAL(10,2) NOT NULL,
   subtotal DECIMAL(10,2) NOT NULL,
+  line_type VARCHAR(30) DEFAULT 'sale',
+  parent_sale_item_id INTEGER NULL,
   created_at TIMESTAMP DEFAULT NOW(),
   FOREIGN KEY (sale_id) REFERENCES sales(id) ON DELETE CASCADE,
   FOREIGN KEY (product_id) REFERENCES products(id)
@@ -117,8 +137,11 @@ CREATE TABLE IF NOT EXISTS purchases (
   paid_amount DECIMAL(10,2) DEFAULT 0.00,
   due_amount DECIMAL(10,2) DEFAULT 0.00,
   payment_status VARCHAR(20) DEFAULT 'due',
+  order_status VARCHAR(20) DEFAULT 'received',
+  received_at TIMESTAMP NULL,
   notes TEXT,
   created_at TIMESTAMP DEFAULT NOW(),
+  updated_at TIMESTAMP DEFAULT NOW(),
   FOREIGN KEY (supplier_id) REFERENCES suppliers(id),
   FOREIGN KEY (user_id) REFERENCES users(id)
 );
@@ -129,6 +152,8 @@ CREATE TABLE IF NOT EXISTS purchase_items (
   purchase_id INTEGER NOT NULL,
   product_id INTEGER NOT NULL,
   quantity INTEGER NOT NULL,
+  received_qty INTEGER DEFAULT 0,
+  dealer_warranty_months INTEGER DEFAULT 0,
   buy_price DECIMAL(10,2) NOT NULL,
   subtotal DECIMAL(10,2) NOT NULL,
   created_at TIMESTAMP DEFAULT NOW(),
@@ -140,14 +165,21 @@ CREATE TABLE IF NOT EXISTS purchase_items (
 CREATE TABLE IF NOT EXISTS repairs (
   id SERIAL PRIMARY KEY,
   ticket_code VARCHAR(50) UNIQUE NOT NULL,
-  customer_id INTEGER NOT NULL,
+  customer_id INTEGER NULL,
+  customer_name VARCHAR(120),
+  customer_phone VARCHAR(30),
   device_type VARCHAR(20) NOT NULL,
   device_model VARCHAR(100),
+  received_items TEXT,
   issue_description TEXT NOT NULL,
   estimated_cost DECIMAL(10,2) DEFAULT 0.00,
   actual_cost DECIMAL(10,2) DEFAULT 0.00,
+  service_fee DECIMAL(10,2) DEFAULT 0.00,
+  parts_cost DECIMAL(10,2) DEFAULT 0.00,
+  external_parts_cost DECIMAL(10,2) DEFAULT 0.00,
   status VARCHAR(20) DEFAULT 'received',
   assigned_technician_id INTEGER,
+  created_by INTEGER REFERENCES users(id),
   delivered_at TIMESTAMP NULL,
   notes TEXT,
   created_at TIMESTAMP DEFAULT NOW(),
@@ -161,6 +193,8 @@ CREATE TABLE IF NOT EXISTS repair_invoices (
   id SERIAL PRIMARY KEY,
   repair_id INTEGER NOT NULL,
   invoice_code VARCHAR(50) UNIQUE NOT NULL,
+  service_fee DECIMAL(10,2) DEFAULT 0.00,
+  parts_cost DECIMAL(10,2) DEFAULT 0.00,
   total_cost DECIMAL(10,2) DEFAULT 0.00,
   status VARCHAR(20) DEFAULT 'pending',
   notes TEXT,
@@ -194,35 +228,31 @@ CREATE TABLE IF NOT EXISTS settings (
   second_currency_symbol VARCHAR(10) DEFAULT '៛',
   second_currency_code VARCHAR(10) DEFAULT 'KHR',
   exchange_rate DECIMAL(12,2) DEFAULT 4100.00,
-  tax_rate DECIMAL(5,2) DEFAULT 10.00,
+  tax_rate DECIMAL(5,2) DEFAULT 0.00,
+  language VARCHAR(5) DEFAULT 'en',
+  deleted_product_retention_days INTEGER DEFAULT 30,
+  auto_backup_enabled BOOLEAN DEFAULT false,
+  auto_backup_retention_days INTEGER DEFAULT 14,
+  demo_login_enabled BOOLEAN DEFAULT true,
   created_at TIMESTAMP DEFAULT NOW(),
   updated_at TIMESTAMP DEFAULT NOW()
 );
 
--- Existing installs: add new currency columns if missing (idempotent)
+-- Idempotent column upgrades for existing installs
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS currency_code VARCHAR(10) DEFAULT 'USD';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS second_currency_symbol VARCHAR(10) DEFAULT '៛';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS second_currency_code VARCHAR(10) DEFAULT 'KHR';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS exchange_rate DECIMAL(12,2) DEFAULT 4100.00;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS language VARCHAR(5) DEFAULT 'en';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS deleted_product_retention_days INTEGER DEFAULT 30;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS auto_backup_enabled BOOLEAN DEFAULT false;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS auto_backup_retention_days INTEGER DEFAULT 14;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS demo_login_enabled BOOLEAN DEFAULT true;
+ALTER TABLE settings ALTER COLUMN tax_rate SET DEFAULT 0.00;
 
--- Migrate the initial settings row to USD + Khmer Riel (runs once)
-UPDATE settings
-SET currency_symbol='$', currency_code='USD',
-    second_currency_symbol='៛', second_currency_code='KHR',
-    exchange_rate=4100.00, tax_rate=10.00
-WHERE currency_code IS NULL OR currency_code = '';
+UPDATE settings SET language='en' WHERE language IS NULL OR language NOT IN ('en','km');
 
--- Indexes
-CREATE INDEX IF NOT EXISTS idx_products_barcode ON products(barcode);
-CREATE INDEX IF NOT EXISTS idx_sales_user_id ON sales(user_id);
-CREATE INDEX IF NOT EXISTS idx_sales_created_at ON sales(created_at);
-CREATE INDEX IF NOT EXISTS idx_repairs_status ON repairs(status);
-CREATE INDEX IF NOT EXISTS idx_repairs_customer_id ON repairs(customer_id);
-
--- =============================================
 -- V2: TRACEABLE STOCK / WARRANTY / AFTER-SALES
--- =============================================
-
 ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS returned_quantity INTEGER DEFAULT 0;
 ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS line_type VARCHAR(30) DEFAULT 'sale';
 ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS parent_sale_item_id INTEGER NULL;
@@ -237,6 +267,7 @@ CREATE TABLE IF NOT EXISTS inventory_units (
   cost_price DECIMAL(10,2) DEFAULT 0.00,
   received_at TIMESTAMP DEFAULT NOW(),
   dealer_warranty_end DATE NULL,
+  customer_warranty_end DATE NULL,
   status VARCHAR(30) NOT NULL DEFAULT 'in_stock',
   last_sale_id INTEGER REFERENCES sales(id),
   last_sale_item_id INTEGER REFERENCES sale_items(id),
@@ -246,6 +277,8 @@ CREATE TABLE IF NOT EXISTS inventory_units (
   created_at TIMESTAMP DEFAULT NOW(),
   updated_at TIMESTAMP DEFAULT NOW()
 );
+
+ALTER TABLE inventory_units ADD COLUMN IF NOT EXISTS customer_warranty_end DATE NULL;
 
 CREATE TABLE IF NOT EXISTS inventory_movements (
   id SERIAL PRIMARY KEY,
@@ -306,26 +339,10 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   created_at TIMESTAMP DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_inventory_units_product_status ON inventory_units(product_id, status);
-CREATE INDEX IF NOT EXISTS idx_inventory_units_serial ON inventory_units(serial_number);
-CREATE INDEX IF NOT EXISTS idx_inventory_units_last_sale ON inventory_units(last_sale_id);
-CREATE INDEX IF NOT EXISTS idx_inventory_movements_unit ON inventory_movements(inventory_unit_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_warranty_claims_status ON warranty_claims(status, created_at);
-CREATE INDEX IF NOT EXISTS idx_sales_corrections_sale ON sales_corrections(sale_id, created_at);
-ALTER TABLE inventory_units ADD COLUMN IF NOT EXISTS customer_warranty_end DATE NULL;
-
--- =============================================
--- V3: UI LANGUAGE, PRODUCT CODE, REPAIR INTAKE
--- =============================================
-ALTER TABLE settings ADD COLUMN IF NOT EXISTS language VARCHAR(5) DEFAULT 'en';
-UPDATE settings SET language='en' WHERE language IS NULL OR language NOT IN ('en','km');
-
+-- V3–V6.3 Product, Repair, Purchase & Stock Count columns/tables
 ALTER TABLE products ADD COLUMN IF NOT EXISTS product_code VARCHAR(80);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_products_product_code_unique ON products(product_code) WHERE product_code IS NOT NULL;
-
--- V5: per-product stock identity rules. Every unit still receives an internal Unit Code.
--- quantity = no factory serials, optional = serials allowed, required = every unit must have a serial.
 ALTER TABLE products ADD COLUMN IF NOT EXISTS tracking_mode VARCHAR(20) DEFAULT 'optional';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS purged_at TIMESTAMP NULL;
 UPDATE products SET tracking_mode='optional' WHERE tracking_mode IS NULL OR tracking_mode NOT IN ('quantity','optional','required');
 
 ALTER TABLE repairs ALTER COLUMN customer_id DROP NOT NULL;
@@ -333,6 +350,11 @@ ALTER TABLE repairs ADD COLUMN IF NOT EXISTS customer_name VARCHAR(120);
 ALTER TABLE repairs ADD COLUMN IF NOT EXISTS customer_phone VARCHAR(30);
 ALTER TABLE repairs ADD COLUMN IF NOT EXISTS received_items TEXT;
 ALTER TABLE repairs ADD COLUMN IF NOT EXISTS created_by INTEGER REFERENCES users(id);
+ALTER TABLE repairs ADD COLUMN IF NOT EXISTS service_fee DECIMAL(10,2) DEFAULT 0.00;
+ALTER TABLE repairs ADD COLUMN IF NOT EXISTS parts_cost DECIMAL(10,2) DEFAULT 0.00;
+ALTER TABLE repairs ADD COLUMN IF NOT EXISTS external_parts_cost DECIMAL(10,2) DEFAULT 0.00;
+ALTER TABLE repair_invoices ADD COLUMN IF NOT EXISTS service_fee DECIMAL(10,2) DEFAULT 0.00;
+ALTER TABLE repair_invoices ADD COLUMN IF NOT EXISTS parts_cost DECIMAL(10,2) DEFAULT 0.00;
 
 CREATE TABLE IF NOT EXISTS repair_events (
   id SERIAL PRIMARY KEY,
@@ -342,21 +364,25 @@ CREATE TABLE IF NOT EXISTS repair_events (
   user_id INTEGER REFERENCES users(id),
   created_at TIMESTAMP DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS idx_repair_events_repair ON repair_events(repair_id, created_at);
 
--- =============================================
--- V6: ORDER/RECEIVE, PAYMENT LEDGERS, RETURNS, STOCK COUNT
--- =============================================
+CREATE TABLE IF NOT EXISTS repair_parts (
+  id SERIAL PRIMARY KEY,
+  repair_id INTEGER NOT NULL REFERENCES repairs(id) ON DELETE CASCADE,
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  inventory_unit_id INTEGER REFERENCES inventory_units(id),
+  quantity INTEGER NOT NULL DEFAULT 1,
+  unit_cost DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  subtotal DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  notes TEXT,
+  created_by INTEGER REFERENCES users(id),
+  created_at TIMESTAMP DEFAULT NOW()
+);
 
--- Purchase is now an order first. Existing V5 rows keep 'received' so old stock is not received twice.
 ALTER TABLE purchases ADD COLUMN IF NOT EXISTS order_status VARCHAR(20) DEFAULT 'received';
 ALTER TABLE purchases ADD COLUMN IF NOT EXISTS received_at TIMESTAMP NULL;
 ALTER TABLE purchases ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW();
 ALTER TABLE purchase_items ADD COLUMN IF NOT EXISTS received_qty INTEGER DEFAULT 0;
 ALTER TABLE purchase_items ADD COLUMN IF NOT EXISTS dealer_warranty_months INTEGER DEFAULT 0;
-UPDATE purchase_items pi SET received_qty=pi.quantity
-WHERE COALESCE(pi.received_qty,0)=0
-  AND EXISTS (SELECT 1 FROM purchases p WHERE p.id=pi.purchase_id AND COALESCE(p.order_status,'received')='received');
 
 CREATE TABLE IF NOT EXISTS purchase_receipts (
   id SERIAL PRIMARY KEY,
@@ -387,8 +413,6 @@ CREATE TABLE IF NOT EXISTS supplier_payments (
   user_id INTEGER REFERENCES users(id),
   created_at TIMESTAMP DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS idx_supplier_payments_supplier ON supplier_payments(supplier_id,created_at);
-CREATE INDEX IF NOT EXISTS idx_supplier_payments_purchase ON supplier_payments(purchase_id,created_at);
 
 CREATE TABLE IF NOT EXISTS customer_payments (
   id SERIAL PRIMARY KEY,
@@ -402,7 +426,6 @@ CREATE TABLE IF NOT EXISTS customer_payments (
   user_id INTEGER REFERENCES users(id),
   created_at TIMESTAMP DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS idx_customer_payments_customer ON customer_payments(customer_id,created_at);
 
 CREATE TABLE IF NOT EXISTS sale_returns (
   id SERIAL PRIMARY KEY,
@@ -429,7 +452,6 @@ CREATE TABLE IF NOT EXISTS sale_return_items (
   new_unit_price DECIMAL(10,2) DEFAULT 0,
   created_at TIMESTAMP DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS idx_sale_returns_sale ON sale_returns(sale_id,created_at);
 
 CREATE TABLE IF NOT EXISTS stock_counts (
   id SERIAL PRIMARY KEY,
@@ -451,38 +473,38 @@ CREATE TABLE IF NOT EXISTS stock_count_items (
   created_at TIMESTAMP DEFAULT NOW(),
   UNIQUE(stock_count_id,product_id)
 );
-CREATE INDEX IF NOT EXISTS idx_stock_count_items_count ON stock_count_items(stock_count_id);
 
--- =============================================
--- V6.2: RECYCLE BIN, USER ACCESS, SEARCH OPTIMIZATION
--- =============================================
-ALTER TABLE products ADD COLUMN IF NOT EXISTS purged_at TIMESTAMP NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS access_json JSONB NULL;
-ALTER TABLE settings ADD COLUMN IF NOT EXISTS deleted_product_retention_days INTEGER DEFAULT 30;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS permission_json JSONB NULL;
 
+-- Deduplicated & optimized indexes (partial unique indexes allow reusing codes/barcodes of purged products)
 CREATE INDEX IF NOT EXISTS idx_products_active_name ON products(is_active, name);
 CREATE INDEX IF NOT EXISTS idx_products_active_code ON products(is_active, product_code);
 CREATE INDEX IF NOT EXISTS idx_products_barcode ON products(barcode);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_products_product_code_active_unique ON products(UPPER(product_code)) WHERE product_code IS NOT NULL AND purged_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_products_barcode_active_unique ON products(barcode) WHERE barcode IS NOT NULL AND purged_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_sales_user_id ON sales(user_id);
+CREATE INDEX IF NOT EXISTS idx_sales_created_at ON sales(created_at);
+CREATE INDEX IF NOT EXISTS idx_repairs_status ON repairs(status);
+CREATE INDEX IF NOT EXISTS idx_repairs_customer_id ON repairs(customer_id);
+CREATE INDEX IF NOT EXISTS idx_repairs_status_created ON repairs(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_repair_events_repair ON repair_events(repair_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_repair_parts_repair ON repair_parts(repair_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_inventory_units_product_status ON inventory_units(product_id, status);
 CREATE INDEX IF NOT EXISTS idx_inventory_units_internal_code ON inventory_units(internal_code);
 CREATE INDEX IF NOT EXISTS idx_inventory_units_serial ON inventory_units(serial_number);
+CREATE INDEX IF NOT EXISTS idx_inventory_units_last_sale ON inventory_units(last_sale_id);
+CREATE INDEX IF NOT EXISTS idx_inventory_movements_unit ON inventory_movements(inventory_unit_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_inventory_movements_sale ON inventory_movements(sale_id, movement_type);
+CREATE INDEX IF NOT EXISTS idx_warranty_claims_status ON warranty_claims(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_sales_corrections_sale ON sales_corrections(sale_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_supplier_payments_supplier ON supplier_payments(supplier_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_supplier_payments_purchase ON supplier_payments(purchase_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_customer_payments_customer ON customer_payments(customer_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_sale_returns_sale ON sale_returns(sale_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_stock_count_items_count ON stock_count_items(stock_count_id);
 CREATE INDEX IF NOT EXISTS idx_customers_active_name ON customers(is_active, name);
 CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
 CREATE INDEX IF NOT EXISTS idx_suppliers_active_name ON suppliers(is_active, name);
 CREATE INDEX IF NOT EXISTS idx_suppliers_phone ON suppliers(phone);
-
--- =============================================
--- V6.3: MULTI-PC, GRANULAR ACCESS, REPAIR PRICING
--- =============================================
-ALTER TABLE users ADD COLUMN IF NOT EXISTS permission_json JSONB NULL;
-ALTER TABLE repairs ADD COLUMN IF NOT EXISTS service_fee DECIMAL(10,2) DEFAULT 0.00;
-ALTER TABLE repairs ADD COLUMN IF NOT EXISTS parts_cost DECIMAL(10,2) DEFAULT 0.00;
-ALTER TABLE repair_invoices ADD COLUMN IF NOT EXISTS service_fee DECIMAL(10,2) DEFAULT 0.00;
-ALTER TABLE repair_invoices ADD COLUMN IF NOT EXISTS parts_cost DECIMAL(10,2) DEFAULT 0.00;
-
 CREATE INDEX IF NOT EXISTS idx_users_active_role ON users(is_active, role);
-CREATE INDEX IF NOT EXISTS idx_repairs_status_created ON repairs(status, created_at);
-UPDATE repairs SET service_fee=COALESCE(NULLIF(actual_cost,0),estimated_cost,0), parts_cost=0
-WHERE COALESCE(service_fee,0)=0 AND COALESCE(parts_cost,0)=0 AND COALESCE(NULLIF(actual_cost,0),estimated_cost,0)>0;
-UPDATE repair_invoices SET service_fee=COALESCE(total_cost,0), parts_cost=0
-WHERE COALESCE(service_fee,0)=0 AND COALESCE(parts_cost,0)=0 AND COALESCE(total_cost,0)>0;

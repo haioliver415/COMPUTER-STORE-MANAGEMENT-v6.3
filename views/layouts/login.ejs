@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="<%= typeof lang !== 'undefined' && lang === 'km' ? 'km' : 'en' %>">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
   <title><%= pageTitle || 'Login - Computer Store' %></title>
   <link href="/vendor/bootstrap.min.css" rel="stylesheet">
   <link href="/css/icons.css" rel="stylesheet">

@@ -45,23 +45,50 @@ function normalizePermissions(value, role) {
 function hasAccess(user, key) {
   if (!user) return false;
   if (user.role === 'admin') return true;
-  return normalizeAccess(user.access_json || user.access, user.role).includes(key);
+  const source = user.access_json !== undefined && user.access_json !== null ? user.access_json : user.access;
+  return normalizeAccess(source, user.role).includes(key);
 }
 
 function hasPermission(user, key) {
   if (!user) return false;
   if (user.role === 'admin') return true;
-  return normalizePermissions(user.permission_json || user.permissions, user.role).includes(key);
+  const source = user.permission_json !== undefined && user.permission_json !== null ? user.permission_json : user.permissions;
+  return normalizePermissions(source, user.role).includes(key);
+}
+
+function canViewCost(user) {
+  if (!user) return false;
+  return user.role === 'admin' || user.role === 'manager' || hasPermission(user, 'product_edit') || hasPermission(user, 'purchase_manage');
 }
 
 function roleHome(role, access) {
   const user = { role, access };
-  const preferred = role === 'cashier' ? ['pos','customers'] : role === 'technician' ? ['repairs'] : role === 'stock' ? ['inventory','suppliers','reports','after_sales'] : ['dashboard','pos','products','inventory','reports'];
-  const found = preferred.find(k => hasAccess(user, k));
-  const map = { dashboard:'/dashboard', pos:'/pos', products:'/products', inventory:'/inventory', suppliers:'/suppliers', customers:'/customers', repairs:'/repairs', after_sales:'/after-sales', reports:'/reports', settings:'/settings' };
+  const preferred = role === 'cashier'
+    ? ['pos','customers']
+    : role === 'technician'
+      ? ['repairs']
+      : role === 'stock'
+        ? ['inventory','suppliers','reports','after_sales']
+        : ['dashboard','pos','products','inventory','reports'];
+  const candidates = preferred.concat(ACCESS_KEYS.filter(k => !preferred.includes(k)));
+  const found = candidates.find(k => hasAccess(user, k));
+  const map = {
+    dashboard:'/dashboard', pos:'/pos', products:'/products', inventory:'/inventory',
+    suppliers:'/suppliers', customers:'/customers', repairs:'/repairs',
+    after_sales:'/after-sales', reports:'/reports', settings:'/settings'
+  };
   return map[found] || '/auth/no-access';
 }
 
-function canManage(role) { return role === 'admin' || role === 'manager'; }
-
-module.exports = { ACCESS_KEYS, ACTION_KEYS, defaultAccessForRole, defaultPermissionsForRole, normalizeAccess, normalizePermissions, hasAccess, hasPermission, roleHome, canManage };
+module.exports = {
+  ACCESS_KEYS,
+  ACTION_KEYS,
+  defaultAccessForRole,
+  defaultPermissionsForRole,
+  normalizeAccess,
+  normalizePermissions,
+  hasAccess,
+  hasPermission,
+  canViewCost,
+  roleHome
+};

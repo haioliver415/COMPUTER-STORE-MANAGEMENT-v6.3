@@ -1,6 +1,6 @@
 <div class="d-flex justify-content-between align-items-center mt-3 mb-3">
-  <div><h2 class="mb-1"><i class="bi bi-cart"></i> POS Sale</h2><div class="text-muted small"><%= t('pos_hint') %></div></div>
-  <% if (['admin','manager'].includes(user.role)) { %><a href="/after-sales" class="btn btn-outline-primary"><i class="bi bi-shield-check"></i> Warranty / After-Sales</a><% } %>
+  <div><h2 class="mb-1"><i class="bi bi-cart"></i> <%= t('pos') %></h2><div class="text-muted small"><%= t('pos_hint') %></div></div>
+  <% if (hasAccess('after_sales')) { %><a href="/after-sales" class="btn btn-outline-primary"><i class="bi bi-shield-check"></i> <%= t('warranty') %></a><% } %>
 </div>
 
 <div class="row g-3 pos-layout">
@@ -11,8 +11,8 @@
           <option value=""><%= t('all_categories') %></option>
           <% categories.forEach(function(c) { %><option value="<%= c.id %>"><%= c.name %></option><% }); %>
         </select>
-        <input type="text" id="searchProduct" class="form-control" placeholder="<%= t('search_product_placeholder') %>" onkeyup="debounceSearch()">
-        <button class="btn btn-outline-secondary" onclick="searchProducts()"><i class="bi bi-search"></i></button>
+        <input type="text" id="searchProduct" class="form-control" placeholder="<%= t('search_product_placeholder') %> (Press Enter to scan/add)">
+        <button class="btn btn-outline-secondary" type="button" onclick="searchProducts()"><i class="bi bi-search"></i></button>
       </div>
       <div id="productList" class="row g-3 pos-product-grid"></div>
     </div></div>
@@ -21,105 +21,410 @@
   <div class="col-xl-4">
     <div class="card mb-3">
       <div class="card-header"><h5 class="mb-0"><i class="bi bi-cart3"></i> <%= t('cart') %></h5><span class="badge bg-primary" id="cartCount">0</span></div>
-      <div class="card-body"><div id="cartItems" class="pos-cart-list mb-3"></div><div class="d-flex justify-content-between border-top pt-3"><span class="fw-semibold"><%= t('total') %></span><strong class="fs-5" id="cartTotal">$0.00</strong></div></div>
+      <div class="card-body">
+        <div id="cartItems" class="pos-cart-list mb-3"></div>
+        <div class="d-flex justify-content-between border-top pt-2 small text-muted"><span>Subtotal</span><span id="cartSubtotal"><%= money(0) %></span></div>
+        <div class="row g-1 align-items-center mt-1">
+          <div class="col-5"><span class="small text-muted">Discount</span></div>
+          <div class="col-7">
+            <div class="input-group input-group-sm">
+              <input type="number" id="discountInput" min="0" step="0.01" value="0" class="form-control text-end" oninput="renderTotals()">
+              <select id="discountType" class="form-select" style="max-width:66px" onchange="renderTotals()">
+                <option value="fixed"><%= settings.currency_symbol || '$' %></option>
+                <option value="percent">%</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <% if (Number(settings.tax_rate) > 0) { %>
+          <div class="d-flex justify-content-between align-items-center mt-1 small text-muted">
+            <label class="form-check mb-0"><input type="checkbox" id="applyTaxCheck" class="form-check-input" checked onchange="renderTotals()"><span class="form-check-label">Tax (<%= Number(settings.tax_rate) %>%)</span></label>
+            <span id="cartTax"><%= money(0) %></span>
+          </div>
+        <% } %>
+        <div class="d-flex justify-content-between border-top pt-2 mt-2"><span class="fw-semibold"><%= t('total') %></span><strong class="fs-5" id="cartTotal"><%= money(0) %></strong></div>
+      </div>
     </div>
     <div class="card"><div class="card-header"><h5 class="mb-0"><i class="bi bi-cash-coin"></i> <%= t('checkout') %></h5></div><div class="card-body">
-      <div class="mb-3"><label class="form-label"><%= t('customer') %></label><select id="customerSelect" class="form-select customer-search-select" data-placeholder="Search customer name / phone" data-empty-label="USER"><option value="">USER</option><% customers.forEach(function(c) { %><option value="<%= c.id %>" data-name="<%= c.name %>" data-phone="<%= c.phone||'' %>" data-email="<%= c.email||'' %>"><%= c.name %><%= c.phone ? ' · '+c.phone : '' %></option><% }); %></select><div class="form-text">Click the field to search by customer name or phone, or choose <strong>USER</strong>.</div></div>
-      <div class="mb-3"><label class="form-label"><%= t('payment_method') %></label><select id="paymentMethod" class="form-select"><option value="cash">Cash</option><option value="card">Card</option><option value="mobile">Mobile</option><option value="credit">Credit (Due)</option></select></div>
+      <div class="mb-3"><label class="form-label"><%= t('customer') %></label><select id="customerSelect" class="form-select customer-search-select" data-placeholder="Search customer name / phone" data-empty-label="USER"><option value="">USER</option><% customers.forEach(function(c) { %><option value="<%= c.id %>" data-name="<%= c.name %>" data-phone="<%= c.phone||'' %>" data-email="<%= c.email||'' %>"><%= c.name %><%= c.phone ? ' · '+c.phone : '' %></option><% }); %></select><div class="form-text">Click to search by customer name or phone, or choose <strong>USER</strong>.</div></div>
+      <div class="mb-3"><label class="form-label"><%= t('payment_method') %></label><select id="paymentMethod" class="form-select" onchange="syncPaymentMethodFromCard()"><option value="cash">Cash</option><option value="card">Card</option><option value="mobile">Mobile</option><option value="credit">Credit (Due)</option></select></div>
       <div class="pos-total-box mb-3">
-        <div class="d-flex justify-content-between"><span><%= t('exchange_rate') %></span><strong>$1 = <%= Number(settings.exchange_rate).toLocaleString('en-US') %> <%= settings.second_currency_code || 'KHR' %></strong></div>
-        <div class="d-flex justify-content-between mt-2"><span><%= t('total_usd') %></span><strong id="totalUSD">$0.00</strong></div>
-        <div class="d-flex justify-content-between mt-1"><span><%= t('total_riel') %></span><strong id="checkoutRiel"><%= settings.second_currency_symbol || '៛' %>0</strong></div>
+        <div class="d-flex justify-content-between"><span><%= t('exchange_rate') %></span><strong><%= settings.currency_symbol || '$' %>1 = <%= Number(settings.exchange_rate).toLocaleString('en-US') %> <%= settings.second_currency_code || 'KHR' %></strong></div>
+        <div class="d-flex justify-content-between mt-2"><span><%= t('total_usd') %></span><strong id="totalUSD"><%= money(0) %></strong></div>
+        <div class="d-flex justify-content-between mt-1"><span><%= t('total_riel') %></span><strong id="checkoutRiel"><%= fmtRIEL(0) %></strong></div>
       </div>
-      <button class="btn btn-success btn-lg w-100" onclick="showPaymentModal()"><i class="bi bi-check-circle"></i> <%= t('complete_sale') %></button>
+      <button class="btn btn-success btn-lg w-100" type="button" onclick="showPaymentModal()"><i class="bi bi-check-circle"></i> <%= t('complete_sale') %></button>
     </div></div>
   </div>
 </div>
 
 <div class="modal fade" id="unitPickerModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content">
   <div class="modal-header"><div><h5 class="mb-0"><i class="bi bi-upc-scan"></i> Select Serial / Unit</h5><small class="text-muted" id="unitPickerTitle"></small></div><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-  <div class="modal-body"><div class="alert alert-light border small py-2">This product is configured as <strong>Serial Required</strong>. Choose the exact physical unit being sold.</div><div class="input-group mb-3"><span class="input-group-text"><i class="bi bi-search"></i></span><input id="unitPickerSearch" class="form-control" placeholder="Search Serial or Unit Code" oninput="filterUnitPicker()"></div><div id="unitPickerBody" class="list-group"></div></div>
+  <div class="modal-body"><div class="alert alert-light border small py-2">Choose the exact physical unit being sold.</div><div class="input-group mb-3"><span class="input-group-text"><i class="bi bi-search"></i></span><input id="unitPickerSearch" class="form-control" placeholder="Search Serial or Unit Code" oninput="filterUnitPicker()"></div><div id="unitPickerBody" class="list-group"></div></div>
 </div></div></div>
 
 <div class="modal fade" id="paymentModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
   <div class="modal-header"><h5><i class="bi bi-receipt"></i> <%= t('payment_confirmation') %></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
   <div class="modal-body">
-    <div class="mb-3"><label class="form-label"><%= t('total_amount') %></label><div class="fw-bold fs-3" id="paymentTotal">$0.00</div><small class="text-muted" id="paymentRiel"></small></div>
+    <div class="mb-3"><label class="form-label"><%= t('total_amount') %></label><div class="fw-bold fs-3" id="paymentTotal"><%= money(0) %></div><small class="text-muted" id="paymentRiel"></small></div>
+    <div class="row g-2 mb-3">
+      <div class="col-6"><label class="form-label"><%= t('payment_method') %></label><select id="paymentMethodModal" class="form-select" onchange="updatePaidDefault()"><option value="cash">Cash</option><option value="card">Card</option><option value="mobile">Mobile</option><option value="credit">Credit (Due)</option></select></div>
+      <div class="col-6"><label class="form-label">Paid Amount</label><input type="number" id="paidAmountInput" min="0" step="0.01" class="form-control" oninput="updateChangeDuePreview()"></div>
+    </div>
+    <div class="alert alert-light border py-2 mb-3 d-flex justify-content-between align-items-center">
+      <span id="changeDueLabel" class="small fw-semibold">Change</span>
+      <strong id="changeDueValue"><%= money(0) %></strong>
+    </div>
     <div class="mb-3"><label class="form-label">QE / Payment reference <small class="text-muted">(<%= t('optional') %>)</small></label><input id="qeCode" class="form-control"></div>
-    <div class="mb-3"><label class="form-label"><%= t('payment_method') %></label><select id="paymentMethodModal" class="form-select"><option value="cash">Cash</option><option value="card">Card</option><option value="mobile">Mobile</option><option value="credit">Credit (Due)</option></select></div>
     <div class="small text-muted"><i class="bi bi-printer"></i> <%= t('print_pdf_hint') %></div>
   </div>
-  <div class="modal-footer"><button class="btn btn-light" data-bs-dismiss="modal"><%= t('cancel') %></button><button class="btn btn-primary" id="completeSaleBtn" onclick="finalizeSale()"><i class="bi bi-printer"></i> <%= t('complete_print') %></button></div>
+  <div class="modal-footer"><button class="btn btn-light" type="button" data-bs-dismiss="modal"><%= t('cancel') %></button><button class="btn btn-primary" type="button" id="completeSaleBtn" onclick="finalizeSale()"><i class="bi bi-printer"></i> <%= t('complete_print') %></button></div>
 </div></div></div>
 
 <script>
-var cart=[];
-var products=<%- JSON.stringify(products).replace(/</g,'\\u003c') %>;
-var RIEL_SYM='<%= settings.second_currency_symbol || '៛' %>';
-var EXCHANGE_RATE=Number(<%= settings.exchange_rate || 4100 %>)||4100;
-var searchTimer=null;
-function moneyFmt(n){return '$'+(Number(n)||0).toFixed(2)}
-function escapeHtml(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;')}
-function debounceSearch(){clearTimeout(searchTimer);searchTimer=setTimeout(searchProducts,220)}
-function productImage(p){return p.image?'/images/products/'+encodeURIComponent(p.image):''}
-function renderProducts(list){
-  var el=document.getElementById('productList');
-  if(!list.length){el.innerHTML='<div class="col-12"><div class="alert alert-info"><%= t('no_products') %></div></div>';return}
-  el.innerHTML=list.map(function(p){
-    var out=Number(p.stock_qty)<=0,img=productImage(p);
-    var photo=img?'<img src="'+img+'" class="pos-product-image" alt="">':'<div class="pos-product-image pos-product-placeholder"><i class="bi bi-image"></i></div>';
-    return '<div class="col-sm-6 col-lg-4"><div class="card pos-product-card h-100 '+(out?'pos-product-disabled':'pos-product-clickable')+'" data-product-id="'+p.id+'">'+photo+'<div class="card-body d-flex flex-column">'+
-      '<div class="small text-muted mb-1">'+escapeHtml(p.product_code||'')+(p.model?' · '+escapeHtml(p.model):'')+'</div><h6 class="mb-1">'+escapeHtml(p.name)+'</h6>'+
-      ((p.tracking_mode||'optional')==='required'?'<div class="small text-primary mb-2"><i class="bi bi-upc-scan"></i> Select serial at sale</div>':'<div class="mb-2"></div>')+
-      '<div class="d-flex justify-content-between align-items-end mt-auto"><div><div class="fw-bold">'+moneyFmt(p.sell_price)+'</div><div class="small '+(out?'text-danger':'text-muted')+'"><%= t('stock') %>: <strong>'+Number(p.stock_qty)+'</strong></div></div>'+
-      '<div class="pos-click-hint text-end">'+(out?'<span class="text-danger"><i class="bi bi-x-circle"></i> <%= t('out_stock') %></span>':'<i class="bi bi-hand-index-thumb"></i> Click product to add')+'</div></div></div></div></div>'
-  }).join('')
+var cart = [];
+var products = <%- JSON.stringify(products).replace(/</g, '\\u003c') %>;
+var STORE_TAX_RATE = Number(<%= Number(settings.tax_rate) || 0 %>) || 0;
+var searchTimer = null;
+
+function productImage(p) {
+  return p.image ? '/images/products/' + encodeURIComponent(p.image) : '';
 }
-function mergeProducts(list){(list||[]).forEach(function(p){var i=products.findIndex(function(x){return Number(x.id)===Number(p.id)});if(i>=0)products[i]=Object.assign({},products[i],p);else products.push(p)})}
-function searchProducts(){var raw=document.getElementById('searchProduct').value.trim(),q=raw.toLowerCase(),cat=document.getElementById('categoryFilter').value;if(!raw){return renderProducts(products.filter(function(p){return !cat||String(p.category_id)===cat}))}var url='/pos/search?q='+encodeURIComponent(raw)+(cat?'&category_id='+encodeURIComponent(cat):'');fetch(url).then(function(r){return r.json()}).then(function(rows){if(!Array.isArray(rows))throw new Error(rows.error||'Search failed');mergeProducts(rows);renderProducts(rows)}).catch(function(){renderProducts(products.filter(function(p){return(String(p.product_code||'').toLowerCase().includes(q)||String(p.name||'').toLowerCase().includes(q)||String(p.model||'').toLowerCase().includes(q))&&(!cat||String(p.category_id)===cat)}))})}
-function addToCart(productId){
-  var p=products.find(function(x){return Number(x.id)===Number(productId)});
-  if(!p||Number(p.stock_qty)<=0)return showToast('<%= t('out_stock') %>','warning');
-  var item=cart.find(function(c){return c.product_id===Number(productId)});
-  if(item&&item.quantity>=Number(p.stock_qty))return showToast('<%= t('not_enough_stock') %>','warning');
-  if((p.tracking_mode||'optional')==='required')return openUnitPicker(p);
-  if(item)item.quantity++;else cart.push({product_id:Number(p.id),name:p.name,code:p.product_code||'',model:p.model||'',image:p.image||'',unit_price:Number(p.sell_price),quantity:1,tracking_mode:p.tracking_mode||'optional',unit_ids:[],selected_units:[]});
+
+function calculateSaleSummary() {
+  var subtotal = cart.reduce(function (s, c) { return s + c.unit_price * c.quantity; }, 0);
+  var discTypeEl = document.getElementById('discountType');
+  var discInputEl = document.getElementById('discountInput');
+  var discType = discTypeEl ? discTypeEl.value : 'fixed';
+  var discRaw = Math.max(0, Number(discInputEl ? discInputEl.value : 0) || 0);
+  var discVal = discType === 'percent' ? Math.min(100, discRaw) : discRaw;
+  var discountAmt = discType === 'percent' ? (subtotal * discVal / 100) : Math.min(discVal, subtotal);
+  var taxCheck = document.getElementById('applyTaxCheck');
+  var applyTax = taxCheck ? taxCheck.checked : (STORE_TAX_RATE > 0);
+  var taxAmt = applyTax ? Math.max(0, (subtotal - discountAmt) * STORE_TAX_RATE / 100) : 0;
+  var total = Math.max(0, subtotal - discountAmt + taxAmt);
+  var count = cart.reduce(function (s, c) { return s + c.quantity; }, 0);
+  return { subtotal: subtotal, discountType: discType, discountInput: discVal, discountAmt: discountAmt, applyTax: applyTax, taxAmt: taxAmt, total: total, count: count };
+}
+
+function renderProducts(list) {
+  var el = document.getElementById('productList');
+  if (!list.length) {
+    el.innerHTML = '<div class="col-12"><div class="alert alert-info"><%= t("no_products") %></div></div>';
+    return;
+  }
+  el.innerHTML = list.map(function (p) {
+    var out = Number(p.stock_qty) <= 0, img = productImage(p);
+    var photo = img ? '<img src="' + img + '" class="pos-product-image" alt="">' : '<div class="pos-product-image pos-product-placeholder"><i class="bi bi-image"></i></div>';
+    return '<div class="col-sm-6 col-lg-4"><div class="card pos-product-card h-100 ' + (out ? 'pos-product-disabled' : 'pos-product-clickable') + '" data-product-id="' + p.id + '">' + photo + '<div class="card-body d-flex flex-column">' +
+      '<div class="small text-muted mb-1">' + escapeHtml(p.product_code || '') + (p.model ? ' · ' + escapeHtml(p.model) : '') + '</div><h6 class="mb-1">' + escapeHtml(p.name) + '</h6>' +
+      ((p.tracking_mode || 'optional') === 'required' ? '<div class="small text-primary mb-2"><i class="bi bi-upc-scan"></i> Select serial at sale</div>' : '<div class="mb-2"></div>') +
+      '<div class="d-flex justify-content-between align-items-end mt-auto"><div><div class="fw-bold">' + moneyFmt(p.sell_price) + '</div><div class="small ' + (out ? 'text-danger' : 'text-muted') + '"><%= t("stock") %>: <strong>' + Number(p.stock_qty) + '</strong></div></div>' +
+      '<div class="pos-click-hint text-end">' + (out ? '<span class="text-danger"><i class="bi bi-x-circle"></i> <%= t("out_stock") %></span>' : '<i class="bi bi-hand-index-thumb"></i> Click to add') + '</div></div></div></div></div>';
+  }).join('');
+}
+
+function mergeProducts(list) {
+  (list || []).forEach(function (p) {
+    var i = products.findIndex(function (x) { return Number(x.id) === Number(p.id); });
+    if (i >= 0) products[i] = Object.assign({}, products[i], p);
+    else products.push(p);
+  });
+}
+
+function searchProducts() {
+  var raw = document.getElementById('searchProduct').value.trim();
+  var q = raw.toLowerCase();
+  var cat = document.getElementById('categoryFilter').value;
+  if (!raw && !cat) {
+    return renderProducts(products);
+  }
+  var url = '/pos/search?q=' + encodeURIComponent(raw) + (cat ? '&category_id=' + encodeURIComponent(cat) : '');
+  fetch(url, { headers: { 'Accept': 'application/json' } })
+    .then(function (r) { return r.json(); })
+    .then(function (rows) {
+      if (!Array.isArray(rows)) throw new Error(rows.error || 'Search failed');
+      mergeProducts(rows);
+      renderProducts(rows);
+    })
+    .catch(function () {
+      renderProducts(products.filter(function (p) {
+        return (!q || String(p.product_code || '').toLowerCase().includes(q) || String(p.name || '').toLowerCase().includes(q) || String(p.model || '').toLowerCase().includes(q)) && (!cat || String(p.category_id) === cat);
+      }));
+    });
+}
+
+// Fast-scan Enter support for Barcode, Product Code, Serial Number, or Unit Code
+document.getElementById('searchProduct').addEventListener('input', function () {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(searchProducts, 220);
+});
+document.getElementById('searchProduct').addEventListener('keydown', function (e) {
+  if (e.key !== 'Enter') return;
+  var raw = this.value.trim();
+  if (!raw) return;
+  e.preventDefault();
+  clearTimeout(searchTimer);
+  var self = this;
+  fetch('/pos/search?q=' + encodeURIComponent(raw) + '&scan=1', { headers: { 'Accept': 'application/json' } })
+    .then(function (r) { return r.json(); })
+    .then(function (data) {
+      if (data && data.exact && data.product) {
+        mergeProducts([data.product]);
+        if (data.matched_unit) {
+          addSpecificUnitToCart(data.product, data.matched_unit);
+        } else {
+          addToCart(Number(data.product.id));
+        }
+        self.value = '';
+        renderProducts(products);
+        return;
+      }
+      var list = Array.isArray(data) ? data : (data && data.rows ? data.rows : []);
+      mergeProducts(list);
+      renderProducts(list);
+    })
+    .catch(function () { searchProducts(); });
+});
+
+function addSpecificUnitToCart(p, unit) {
+  if (!p || Number(p.stock_qty) <= 0) return showToast('<%= t("out_stock") %>', 'warning');
+  var item = cart.find(function (c) { return c.product_id === Number(p.id); });
+  if (item && item.unit_ids.includes(Number(unit.id))) {
+    return showToast('Serial / Unit already in cart.', 'warning');
+  }
+  if (item && item.quantity >= Number(p.stock_qty)) return showToast('<%= t("not_enough_stock") %>', 'warning');
+  if (!item) {
+    item = {
+      product_id: Number(p.id),
+      name: p.name,
+      code: p.product_code || '',
+      model: p.model || '',
+      image: p.image || '',
+      unit_price: Number(p.sell_price),
+      quantity: 0,
+      tracking_mode: p.tracking_mode || 'optional',
+      unit_ids: [],
+      selected_units: []
+    };
+    cart.push(item);
+  }
+  // If non-unit item existed without unit_ids, keep unit tracking consistent when serial scanned
+  if (item.quantity > 0 && item.unit_ids.length === 0) {
+    item.quantity += 1;
+  } else {
+    item.unit_ids.push(Number(unit.id));
+    item.selected_units.push({ id: Number(unit.id), serial_number: unit.serial_number || '', internal_code: unit.internal_code || '' });
+    item.quantity = item.unit_ids.length;
+  }
+  showToast('Added: ' + (unit.serial_number || unit.internal_code || p.name), 'success');
   renderCart();
 }
-document.getElementById('productList').addEventListener('click',function(e){var card=e.target.closest('.pos-product-card[data-product-id]');if(card&&!card.classList.contains('pos-product-disabled'))addToCart(Number(card.dataset.productId))});
-function openUnitPicker(p){
-  var item=cart.find(function(c){return c.product_id===Number(p.id)}),used=(item&&item.unit_ids)||[];
-  document.getElementById('unitPickerTitle').textContent=p.name+' · '+(p.product_code||'');
-  document.getElementById('unitPickerSearch').value='';
-  document.getElementById('unitPickerBody').innerHTML='<div class="text-center text-muted py-4">Loading available units...</div>';
+
+function addToCart(productId) {
+  var p = products.find(function (x) { return Number(x.id) === Number(productId); });
+  if (!p || Number(p.stock_qty) <= 0) return showToast('<%= t("out_stock") %>', 'warning');
+  var item = cart.find(function (c) { return c.product_id === Number(productId); });
+  if (item && item.quantity >= Number(p.stock_qty)) return showToast('<%= t("not_enough_stock") %>', 'warning');
+  if ((p.tracking_mode || 'optional') === 'required' || (item && item.unit_ids.length > 0)) return openUnitPicker(p);
+  if (item) item.quantity++;
+  else cart.push({ product_id: Number(p.id), name: p.name, code: p.product_code || '', model: p.model || '', image: p.image || '', unit_price: Number(p.sell_price), quantity: 1, tracking_mode: p.tracking_mode || 'optional', unit_ids: [], selected_units: [] });
+  renderCart();
+}
+
+document.getElementById('productList').addEventListener('click', function (e) {
+  var card = e.target.closest('.pos-product-card[data-product-id]');
+  if (card && !card.classList.contains('pos-product-disabled')) addToCart(Number(card.dataset.productId));
+});
+
+function openUnitPicker(p) {
+  var item = cart.find(function (c) { return c.product_id === Number(p.id); });
+  var used = (item && item.unit_ids) || [];
+  document.getElementById('unitPickerTitle').textContent = p.name + ' · ' + (p.product_code || '');
+  document.getElementById('unitPickerSearch').value = '';
+  document.getElementById('unitPickerBody').innerHTML = '<div class="text-center text-muted py-4">Loading available units...</div>';
   bootstrap.Modal.getOrCreateInstance(document.getElementById('unitPickerModal')).show();
-  fetch('/pos/units/'+p.id).then(function(r){return r.json()}).then(function(d){if(!d.success)throw new Error(d.error||'Load failed');var available=d.units.filter(function(u){return !used.includes(Number(u.id))});var body=document.getElementById('unitPickerBody');if(!available.length){body.innerHTML='<div class="text-center text-muted py-4">No more available Serial / Units.</div>';return}body.innerHTML=available.map(function(u){var label=u.serial_number||u.internal_code;return '<button type="button" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center unit-pick" data-search="'+escapeHtml(((u.serial_number||'')+' '+u.internal_code).toLowerCase())+'" data-id="'+u.id+'" data-serial="'+escapeHtml(u.serial_number||'')+'" data-code="'+escapeHtml(u.internal_code)+'"><div><strong>'+escapeHtml(label)+'</strong><div class="small text-muted">Unit Code: '+escapeHtml(u.internal_code)+(u.serial_number?' · Serial: '+escapeHtml(u.serial_number):'')+'</div></div><span class="badge bg-light text-dark border">'+escapeHtml(u.source_type||'')+'</span></button>'}).join('');body.querySelectorAll('.unit-pick').forEach(function(btn){btn.addEventListener('click',function(){selectRequiredUnit(p,btn)})})}).catch(function(err){document.getElementById('unitPickerBody').innerHTML='<div class="alert alert-danger mb-0">'+escapeHtml(err.message)+'</div>'})
+  fetch('/pos/units/' + p.id, { headers: { 'Accept': 'application/json' } })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (!d.success) throw new Error(d.error || 'Load failed');
+      var available = d.units.filter(function (u) { return !used.includes(Number(u.id)); });
+      var body = document.getElementById('unitPickerBody');
+      if (!available.length) {
+        body.innerHTML = '<div class="text-center text-muted py-4">No more available Serial / Units.</div>';
+        return;
+      }
+      body.innerHTML = available.map(function (u) {
+        var label = u.serial_number || u.internal_code;
+        return '<button type="button" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center unit-pick" data-search="' + escapeHtml(((u.serial_number || '') + ' ' + u.internal_code).toLowerCase()) + '" data-id="' + u.id + '" data-serial="' + escapeHtml(u.serial_number || '') + '" data-code="' + escapeHtml(u.internal_code) + '"><div><strong>' + escapeHtml(label) + '</strong><div class="small text-muted">Unit Code: ' + escapeHtml(u.internal_code) + (u.serial_number ? ' · Serial: ' + escapeHtml(u.serial_number) : '') + '</div></div><span class="badge bg-light text-dark border">' + escapeHtml(u.source_type || '') + '</span></button>';
+      }).join('');
+      body.querySelectorAll('.unit-pick').forEach(function (btn) {
+        btn.addEventListener('click', function () { selectRequiredUnit(p, btn); });
+      });
+    })
+    .catch(function (err) {
+      document.getElementById('unitPickerBody').innerHTML = '<div class="alert alert-danger mb-0">' + escapeHtml(err.message) + '</div>';
+    });
 }
-function filterUnitPicker(){var q=document.getElementById('unitPickerSearch').value.trim().toLowerCase();document.querySelectorAll('#unitPickerBody .unit-pick').forEach(function(btn){btn.classList.toggle('d-none',q&&!String(btn.dataset.search||'').includes(q))})}
-function selectRequiredUnit(p,btn){
-  var unit={id:Number(btn.dataset.id),serial_number:btn.dataset.serial||'',internal_code:btn.dataset.code||''},item=cart.find(function(c){return c.product_id===Number(p.id)});
-  if(!item){item={product_id:Number(p.id),name:p.name,code:p.product_code||'',model:p.model||'',image:p.image||'',unit_price:Number(p.sell_price),quantity:0,tracking_mode:'required',unit_ids:[],selected_units:[]};cart.push(item)}
-  if(item.unit_ids.includes(unit.id))return;
-  item.unit_ids.push(unit.id);item.selected_units.push(unit);item.quantity=item.unit_ids.length;
-  bootstrap.Modal.getOrCreateInstance(document.getElementById('unitPickerModal')).hide();renderCart();
+
+function filterUnitPicker() {
+  var q = document.getElementById('unitPickerSearch').value.trim().toLowerCase();
+  document.querySelectorAll('#unitPickerBody .unit-pick').forEach(function (btn) {
+    btn.classList.toggle('d-none', q && !String(btn.dataset.search || '').includes(q));
+  });
 }
-function removeFromCart(i){cart.splice(i,1);renderCart()}
-function removeSelectedUnit(i,uIndex){var c=cart[i];if(!c||c.tracking_mode!=='required')return;c.unit_ids.splice(uIndex,1);c.selected_units.splice(uIndex,1);c.quantity=c.unit_ids.length;if(c.quantity<=0)cart.splice(i,1);renderCart()}
-function changeQty(i,v){var c=cart[i];if(c.tracking_mode==='required')return renderCart();var qty=Math.max(1,parseInt(v,10)||1),p=products.find(function(x){return Number(x.id)===c.product_id});c.quantity=Math.min(qty,Number(p.stock_qty));renderCart()}
-function renderCart(){
-  var el=document.getElementById('cartItems');
-  if(!cart.length)el.innerHTML='<div class="text-muted text-center py-4"><i class="bi bi-cart3 fs-2 d-block mb-2"></i><%= t('cart_empty') %></div>';else el.innerHTML=cart.map(function(c,i){var sub=c.unit_price*c.quantity,img=c.image?'/images/products/'+encodeURIComponent(c.image):'';var photo=img?'<img src="'+img+'" class="pos-cart-thumb" alt="">':'<div class="pos-cart-thumb pos-product-placeholder"><i class="bi bi-image"></i></div>';var unitHtml='';if(c.tracking_mode==='required'){unitHtml='<div class="mt-2 d-flex flex-wrap gap-1">'+(c.selected_units||[]).map(function(u,ui){return '<span class="badge bg-light text-dark border">'+escapeHtml(u.serial_number||u.internal_code)+' <button type="button" class="btn-close ms-1" style="font-size:7px" onclick="removeSelectedUnit('+i+','+ui+')"></button></span>'}).join('')+'</div><button type="button" class="btn btn-sm btn-outline-primary mt-2" onclick="addToCart('+c.product_id+')"><i class="bi bi-plus"></i> Add another serial</button>'}var qtyControl=c.tracking_mode==='required'?'<span class="badge bg-primary">Qty '+c.quantity+'</span>':'<input type="number" min="1" class="form-control form-control-sm pos-qty" value="'+c.quantity+'" onchange="changeQty('+i+',this.value)">';return '<div class="pos-cart-item">'+photo+'<div class="flex-grow-1 min-w-0"><div class="d-flex justify-content-between gap-2"><div><strong class="small d-block text-truncate">'+escapeHtml(c.name)+'</strong><span class="small text-muted">'+escapeHtml(c.code)+(c.model?' · '+escapeHtml(c.model):'')+'</span></div><button class="btn btn-sm btn-link text-danger p-0" onclick="removeFromCart('+i+')"><i class="bi bi-x-lg"></i></button></div>'+unitHtml+'<div class="d-flex align-items-center justify-content-between mt-2">'+qtyControl+'<strong class="small">'+moneyFmt(sub)+'</strong></div></div></div>'}).join('');
-  var total=cart.reduce(function(s,c){return s+c.unit_price*c.quantity},0),count=cart.reduce(function(s,c){return s+c.quantity},0);
-  document.getElementById('cartCount').textContent=count;document.getElementById('cartTotal').textContent=moneyFmt(total);document.getElementById('totalUSD').textContent=moneyFmt(total);document.getElementById('checkoutRiel').textContent=RIEL_SYM+Math.round(total*EXCHANGE_RATE).toLocaleString('en-US')
+
+function selectRequiredUnit(p, btn) {
+  var unit = { id: Number(btn.dataset.id), serial_number: btn.dataset.serial || '', internal_code: btn.dataset.code || '' };
+  var item = cart.find(function (c) { return c.product_id === Number(p.id); });
+  if (!item) {
+    item = { product_id: Number(p.id), name: p.name, code: p.product_code || '', model: p.model || '', image: p.image || '', unit_price: Number(p.sell_price), quantity: 0, tracking_mode: p.tracking_mode || 'required', unit_ids: [], selected_units: [] };
+    cart.push(item);
+  }
+  if (item.unit_ids.includes(unit.id)) return;
+  item.unit_ids.push(unit.id);
+  item.selected_units.push(unit);
+  item.quantity = item.unit_ids.length;
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('unitPickerModal')).hide();
+  renderCart();
 }
-function showPaymentModal(){if(!cart.length)return showToast('<%= t('add_items_first') %>','warning');var total=cart.reduce(function(s,c){return s+c.unit_price*c.quantity},0);document.getElementById('paymentTotal').textContent=moneyFmt(total);document.getElementById('paymentRiel').textContent=RIEL_SYM+Math.round(total*EXCHANGE_RATE).toLocaleString('en-US');document.getElementById('paymentMethodModal').value=document.getElementById('paymentMethod').value;bootstrap.Modal.getOrCreateInstance(document.getElementById('paymentModal')).show()}
-function finalizeSale(){
-  var btn=document.getElementById('completeSaleBtn');btn.disabled=true;
-  var total=cart.reduce(function(s,c){return s+c.unit_price*c.quantity},0),qe=document.getElementById('qeCode').value.trim(),pm=document.getElementById('paymentMethodModal').value,customerId=document.getElementById('customerSelect').value||null;
-  if(pm==='credit'&&!customerId){btn.disabled=false;return showToast('<%= t('select_credit_customer') %>','warning')}
-  var saleItems=cart.map(function(c){return {product_id:c.product_id,quantity:c.quantity,unit_ids:c.unit_ids||[]}});
-  fetch('/pos/sale',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:saleItems,customer_id:customerId,discount:0,discount_type:'fixed',tax:0,payment_method:pm,paid_amount:pm==='credit'?0:total,notes:qe?'QE Code: '+qe:''})})
-    .then(function(r){return r.json()}).then(function(data){if(!data.success)throw new Error(data.error||'Sale failed');window.location.href='/pos/receipt/'+data.sale_id+'?print=1'}).catch(function(e){showToast(e.message,'danger');btn.disabled=false})
+
+function removeFromCart(i) { cart.splice(i, 1); renderCart(); }
+function removeSelectedUnit(i, uIndex) {
+  var c = cart[i];
+  if (!c || !c.unit_ids.length) return;
+  c.unit_ids.splice(uIndex, 1);
+  c.selected_units.splice(uIndex, 1);
+  c.quantity = c.unit_ids.length;
+  if (c.quantity <= 0) cart.splice(i, 1);
+  renderCart();
 }
-renderProducts(products);renderCart();
+function changeQty(i, v) {
+  var c = cart[i];
+  if (!c || c.tracking_mode === 'required' || c.unit_ids.length > 0) return renderCart();
+  var qty = Math.max(1, parseInt(v, 10) || 1);
+  var p = products.find(function (x) { return Number(x.id) === c.product_id; });
+  c.quantity = p ? Math.min(qty, Number(p.stock_qty)) : qty;
+  renderCart();
+}
+
+function renderTotals() {
+  var s = calculateSaleSummary();
+  document.getElementById('cartCount').textContent = s.count;
+  var subEl = document.getElementById('cartSubtotal');
+  if (subEl) subEl.textContent = moneyFmt(s.subtotal);
+  var taxEl = document.getElementById('cartTax');
+  if (taxEl) taxEl.textContent = moneyFmt(s.taxAmt);
+  document.getElementById('cartTotal').textContent = moneyFmt(s.total);
+  document.getElementById('totalUSD').textContent = moneyFmt(s.total);
+  document.getElementById('checkoutRiel').textContent = rielFmt(s.total);
+}
+
+function renderCart() {
+  var el = document.getElementById('cartItems');
+  if (!cart.length) {
+    el.innerHTML = '<div class="text-muted text-center py-4"><i class="bi bi-cart3 fs-2 d-block mb-2"></i><%= t("cart_empty") %></div>';
+  } else {
+    el.innerHTML = cart.map(function (c, i) {
+      var sub = c.unit_price * c.quantity;
+      var img = c.image ? '/images/products/' + encodeURIComponent(c.image) : '';
+      var photo = img ? '<img src="' + img + '" class="pos-cart-thumb" alt="">' : '<div class="pos-cart-thumb pos-product-placeholder"><i class="bi bi-image"></i></div>';
+      var hasUnits = c.tracking_mode === 'required' || (c.unit_ids && c.unit_ids.length > 0);
+      var unitHtml = '';
+      if (hasUnits) {
+        unitHtml = '<div class="mt-2 d-flex flex-wrap gap-1">' + (c.selected_units || []).map(function (u, ui) {
+          return '<span class="badge bg-light text-dark border">' + escapeHtml(u.serial_number || u.internal_code) + ' <button type="button" class="btn-close ms-1" style="font-size:7px" onclick="removeSelectedUnit(' + i + ',' + ui + ')"></button></span>';
+        }).join('') + '</div><button type="button" class="btn btn-sm btn-outline-primary mt-2" onclick="addToCart(' + c.product_id + ')"><i class="bi bi-plus"></i> Add another serial</button>';
+      }
+      var qtyControl = hasUnits ? '<span class="badge bg-primary">Qty ' + c.quantity + '</span>' : '<input type="number" min="1" class="form-control form-control-sm pos-qty" value="' + c.quantity + '" onchange="changeQty(' + i + ',this.value)">';
+      return '<div class="pos-cart-item">' + photo + '<div class="flex-grow-1 min-w-0"><div class="d-flex justify-content-between gap-2"><div><strong class="small d-block text-truncate">' + escapeHtml(c.name) + '</strong><span class="small text-muted">' + escapeHtml(c.code) + (c.model ? ' · ' + escapeHtml(c.model) : '') + '</span></div><button class="btn btn-sm btn-link text-danger p-0" type="button" onclick="removeFromCart(' + i + ')"><i class="bi bi-x-lg"></i></button></div>' + unitHtml + '<div class="d-flex align-items-center justify-content-between mt-2">' + qtyControl + '<strong class="small">' + moneyFmt(sub) + '</strong></div></div></div>';
+    }).join('');
+  }
+  renderTotals();
+}
+
+function syncPaymentMethodFromCard() {
+  var m = document.getElementById('paymentMethodModal');
+  if (m) m.value = document.getElementById('paymentMethod').value;
+}
+
+function updatePaidDefault() {
+  var pm = document.getElementById('paymentMethodModal').value;
+  document.getElementById('paymentMethod').value = pm;
+  var s = calculateSaleSummary();
+  document.getElementById('paidAmountInput').value = (pm === 'credit' ? 0 : s.total).toFixed(2);
+  updateChangeDuePreview();
+}
+
+function updateChangeDuePreview() {
+  var s = calculateSaleSummary();
+  var pm = document.getElementById('paymentMethodModal').value;
+  var paid = Math.max(0, Number(document.getElementById('paidAmountInput').value) || 0);
+  var lbl = document.getElementById('changeDueLabel');
+  var val = document.getElementById('changeDueValue');
+  if (pm === 'credit') {
+    var due = Math.max(0, s.total - Math.min(paid, s.total));
+    lbl.textContent = 'Remaining Credit Due';
+    val.className = due > 0 ? 'text-danger' : 'text-success';
+    val.textContent = moneyFmt(due);
+  } else {
+    var diff = paid - s.total;
+    lbl.textContent = diff >= -0.005 ? 'Change' : 'Shortage (must cover total)';
+    val.className = diff >= -0.005 ? 'text-success' : 'text-danger';
+    val.textContent = moneyFmt(Math.abs(diff));
+  }
+}
+
+function showPaymentModal() {
+  if (!cart.length) return showToast('<%= t("add_items_first") %>', 'warning');
+  var s = calculateSaleSummary();
+  document.getElementById('paymentTotal').textContent = moneyFmt(s.total);
+  document.getElementById('paymentRiel').textContent = rielFmt(s.total);
+  document.getElementById('paymentMethodModal').value = document.getElementById('paymentMethod').value;
+  updatePaidDefault();
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('paymentModal')).show();
+}
+
+function finalizeSale() {
+  var btn = document.getElementById('completeSaleBtn');
+  var s = calculateSaleSummary();
+  var qe = document.getElementById('qeCode').value.trim();
+  var pm = document.getElementById('paymentMethodModal').value;
+  var customerId = document.getElementById('customerSelect').value || null;
+  var paid = Math.max(0, Number(document.getElementById('paidAmountInput').value) || 0);
+
+  if (pm === 'credit' && !customerId) return showToast('<%= t("select_credit_customer") %>', 'warning');
+  if (pm !== 'credit' && paid + 0.005 < s.total) {
+    return showToast('Paid amount must be at least ' + moneyFmt(s.total) + ' for ' + pm + ' sales.', 'warning');
+  }
+
+  btn.disabled = true;
+  var saleItems = cart.map(function (c) { return { product_id: c.product_id, quantity: c.quantity, unit_ids: c.unit_ids || [] }; });
+  fetch('/pos/sale', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify({
+      items: saleItems,
+      customer_id: customerId,
+      discount: s.discountInput,
+      discount_type: s.discountType,
+      apply_tax: s.applyTax,
+      payment_method: pm,
+      paid_amount: paid,
+      notes: qe ? 'QE Code: ' + qe : ''
+    })
+  })
+    .then(function (r) { return r.json(); })
+    .then(function (data) {
+      if (!data.success) throw new Error(data.error || data.message || 'Sale failed');
+      window.location.href = '/pos/receipt/' + data.sale_id + '?print=1';
+    })
+    .catch(function (e) {
+      showToast(e.message, 'danger');
+      btn.disabled = false;
+    });
+}
+
+renderProducts(products);
+renderCart();
 </script>

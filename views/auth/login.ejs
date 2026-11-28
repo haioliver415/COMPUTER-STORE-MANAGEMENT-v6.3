@@ -1,28 +1,65 @@
   <div class="card shadow-lg">
-    <div class="card-body p-5">
+    <div class="card-body p-4 p-md-5">
       <div class="text-center mb-4">
-        <i class="bi bi-shop display-1 text-primary"></i>
-        <h3 class="mt-2">Computer Store</h3>
-        <p class="text-muted">Management System</p>
+        <i class="bi bi-shop display-4 text-primary"></i>
+        <h3 class="mt-2 mb-1"><%= (typeof settings !== 'undefined' && settings.store_name) ? settings.store_name : 'Computer Store' %></h3>
+        <p class="text-muted small mb-0">Management System V6.3</p>
       </div>
-      <form method="POST" action="/auth/login" autocomplete="on">
+      <form method="POST" action="/auth/login" autocomplete="on" id="loginForm">
+        <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
         <div class="mb-3">
           <label class="form-label">Email</label>
-          <input type="email" name="email" class="form-control" required placeholder="Enter email" value="admin@store.com" autocomplete="username" autofocus>
+          <input type="email" name="email" id="loginEmail" class="form-control" required placeholder="name@store.local" value="<%= typeof email !== 'undefined' ? email : '' %>" autocomplete="username" autofocus>
         </div>
         <div class="mb-3">
           <label class="form-label">Password</label>
-          <input type="password" name="password" class="form-control" required placeholder="Enter password" value="admin123" autocomplete="current-password">
+          <input type="password" name="password" id="loginPassword" class="form-control" required placeholder="Enter password" autocomplete="current-password">
         </div>
-        <% if (error) { %><div class="alert alert-danger"><%= error %></div><% } %>
+        <% if (error) { %><div class="alert alert-danger py-2 small"><%= error %></div><% } %>
         <button type="submit" class="btn btn-primary w-100"><i class="bi bi-box-arrow-in-right"></i> Login</button>
       </form>
-      <hr>
-      <div class="text-center text-muted">
-        <small>Admin: admin@store.com / admin123</small><br>
-        <small>Manager: rose@store.com / mgr123</small><br>
-        <small>Cashier: juan@store.com / cash123</small><br>
-        <small>Technician: mike@store.com / tech123</small>
+
+      <% if (typeof demoAccounts !== 'undefined' && demoAccounts && demoAccounts.length) { %>
+      <hr class="my-3">
+      <div class="small">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="fw-semibold text-secondary"><i class="bi bi-people"></i> Quick Test Login (សាកល្បងតាមតួនាទី)</span>
+          <span class="badge bg-light text-secondary border">Click to sign in</span>
+        </div>
+        <div class="d-flex flex-wrap gap-1 mb-2">
+          <% demoAccounts.forEach(function(acc) {
+            var btnStyle = acc.role === 'admin' ? 'btn-outline-danger'
+              : acc.role === 'manager' ? 'btn-outline-primary'
+              : acc.role === 'cashier' ? 'btn-outline-success'
+              : acc.role === 'technician' ? 'btn-outline-warning text-dark'
+              : 'btn-outline-info text-dark';
+          %>
+            <button type="button" class="btn btn-sm flex-fill <%= btnStyle %> js-demo-login" data-email="<%= acc.email %>" data-password="<%= acc.password %>" title="<%= acc.email %> / <%= acc.password %>">
+              <%= acc.label %>
+            </button>
+          <% }) %>
+        </div>
+        <div class="bg-light rounded border p-2 text-muted" style="font-size:11.5px;line-height:1.5">
+          <% demoAccounts.forEach(function(acc) { %>
+            <div class="d-flex justify-content-between"><span><strong><%= acc.label %>:</strong> <code><%= acc.email %></code></span><span>Pass: <code><%= acc.password %></code></span></div>
+          <% }) %>
+        </div>
       </div>
+      <script>
+        (function () {
+          var form = document.getElementById('loginForm');
+          var emailInput = document.getElementById('loginEmail');
+          var passInput = document.getElementById('loginPassword');
+          document.querySelectorAll('.js-demo-login').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              if (!form || !emailInput || !passInput) return;
+              emailInput.value = btn.getAttribute('data-email') || '';
+              passInput.value = btn.getAttribute('data-password') || '';
+              form.submit();
+            });
+          });
+        })();
+      </script>
+      <% } %>
     </div>
   </div>

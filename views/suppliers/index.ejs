@@ -1,5 +1,70 @@
-<div class="d-flex justify-content-between align-items-center mt-3 mb-3"><div><h2 class="mb-1"><i class="bi bi-truck"></i> <%= t('suppliers') %></h2><div class="text-muted small">Dealer / supplier contact list.</div></div><button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#supplierModal"><i class="bi bi-plus-lg"></i> Add Supplier</button></div>
-<div class="modal fade" id="supplierModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><form method="POST" action="/suppliers/create"><div class="modal-header"><h5>Add Supplier</h5><button class="btn-close" type="button" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="row g-2"><div class="col-12"><label>Name</label><input name="name" class="form-control" required></div><div class="col-6"><label>Phone</label><input name="phone" class="form-control"></div><div class="col-6"><label>Email</label><input name="email" type="email" class="form-control"></div><div class="col-12"><label>Address</label><textarea name="address" class="form-control" rows="2"></textarea></div></div></div><div class="modal-footer"><button class="btn btn-light" type="button" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary">Save</button></div></form></div></div></div>
-<div class="card"><div class="card-body p-0 table-responsive"><table class="table table-hover align-middle compact-table mb-0"><thead class="table-dark"><tr><th>Supplier</th><th>Phone</th><th>Email</th><th>Address</th><th class="text-center">Purchases</th><th class="text-end">Due</th><th class="text-end">Actions</th></tr></thead><tbody><% suppliers.forEach(function(s){ %><tr><td class="fw-semibold"><%= s.name %></td><td><%= s.phone||'-' %></td><td><%= s.email||'-' %></td><td class="text-muted"><%= s.address||'-' %></td><td class="text-center"><%= s.purchase_count||0 %></td><td class="text-end <%= Number(s.due_balance)>0?'text-danger fw-semibold':'' %>"><%= money(s.due_balance||0) %></td><td class="text-end"><div class="action-group justify-content-end"><button class="btn btn-sm btn-outline-primary" onclick='openSupplierEdit(<%- JSON.stringify({id:s.id,name:s.name,phone:s.phone||"",email:s.email||"",address:s.address||""}).replace(/</g,"\\u003c") %>)'><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-outline-danger" onclick="deleteSupplier(<%= s.id %>,<%- JSON.stringify(s.name) %>)"><i class="bi bi-trash"></i></button></div></td></tr><% }) %></tbody></table></div></div>
-<div class="modal fade" id="supplierEditModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><form method="POST" id="supplierEditForm"><div class="modal-header"><h5>Edit Supplier</h5><button class="btn-close" type="button" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="row g-2"><div class="col-12"><label>Name</label><input id="seName" name="name" class="form-control" required></div><div class="col-6"><label>Phone</label><input id="sePhone" name="phone" class="form-control"></div><div class="col-6"><label>Email</label><input id="seEmail" name="email" type="email" class="form-control"></div><div class="col-12"><label>Address</label><textarea id="seAddress" name="address" class="form-control"></textarea></div></div></div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary">Save Changes</button></div></form></div></div></div>
-<script>function openSupplierEdit(s){supplierEditForm.action='/suppliers/update/'+s.id;seName.value=s.name;sePhone.value=s.phone;seEmail.value=s.email;seAddress.value=s.address;bootstrap.Modal.getOrCreateInstance(supplierEditModal).show()}function deleteSupplier(id,name){confirmDelete('Disable supplier "'+name+'"?',function(){fetch('/suppliers/delete/'+id,{method:'POST',redirect:'follow'}).then(()=>location.reload())})}</script>
+<% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success"><%= success %></div><% } %>
+<% if (typeof errorMessage !== 'undefined' && errorMessage) { %><div class="alert alert-danger"><%= errorMessage %></div><% } %>
+<div class="d-flex justify-content-between align-items-center mt-3 mb-3">
+  <div><h2 class="mb-1"><i class="bi bi-truck"></i> <%= t('suppliers') %></h2><div class="text-muted small">Dealer / supplier contact list.</div></div>
+  <% if (canPurchase) { %><button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#supplierModal"><i class="bi bi-plus-lg"></i> Add Supplier</button><% } %>
+</div>
+
+<% if (canPurchase) { %>
+<div class="modal fade" id="supplierModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><form method="POST" action="/suppliers/create"><div class="modal-header"><h5>Add Supplier</h5><button class="btn-close" type="button" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="row g-2"><div class="col-12"><label>Name</label><input name="name" class="form-control" required></div><div class="col-6"><label>Phone</label><input name="phone" class="form-control"></div><div class="col-6"><label>Email</label><input name="email" type="email" class="form-control"></div><div class="col-12"><label>Address</label><textarea name="address" class="form-control" rows="2"></textarea></div></div></div><div class="modal-footer"><button class="btn btn-light" type="button" data-bs-dismiss="modal"><%= t('cancel') %></button><button class="btn btn-primary" type="submit"><%= t('save') %></button></div></form></div></div></div>
+<% } %>
+
+<div class="card"><div class="card-body p-0 table-responsive"><table class="table table-hover align-middle compact-table mb-0"><thead class="table-dark"><tr><th>Supplier</th><th>Phone</th><th>Email</th><th>Address</th><th class="text-center">Purchases</th><th class="text-end">Due</th><th class="text-end">Actions</th></tr></thead><tbody>
+<% suppliers.forEach(function(s){ %>
+<tr>
+  <td class="fw-semibold"><%= s.name %></td>
+  <td><%= s.phone||'-' %></td>
+  <td><%= s.email||'-' %></td>
+  <td class="text-muted"><%= s.address||'-' %></td>
+  <td class="text-center"><%= s.purchase_count||0 %></td>
+  <td class="text-end <%= Number(s.due_balance)>0?'text-danger fw-semibold':'' %>"><%= money(s.due_balance||0) %></td>
+  <td class="text-end">
+    <div class="action-group justify-content-end">
+      <% if (canPurchase) { %>
+        <button class="btn btn-sm btn-outline-primary js-supplier-edit" type="button"
+          data-supplier="<%= JSON.stringify({id:s.id,name:s.name,phone:s.phone||'',email:s.email||'',address:s.address||''}) %>" title="Edit"><i class="bi bi-pencil"></i></button>
+        <button class="btn btn-sm btn-outline-danger js-supplier-delete" type="button"
+          data-id="<%= s.id %>" data-name="<%= s.name %>" title="Disable"><i class="bi bi-trash"></i></button>
+      <% } %>
+    </div>
+  </td>
+</tr>
+<% }) %>
+<% if(!suppliers.length){ %><tr><td colspan="7" class="text-center text-muted py-4">No suppliers added yet.</td></tr><% } %>
+</tbody></table></div></div>
+
+<% if (canPurchase) { %>
+<div class="modal fade" id="supplierEditModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><form method="POST" id="supplierEditForm"><div class="modal-header"><h5>Edit Supplier</h5><button class="btn-close" type="button" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="row g-2"><div class="col-12"><label>Name</label><input id="seName" name="name" class="form-control" required></div><div class="col-6"><label>Phone</label><input id="sePhone" name="phone" class="form-control"></div><div class="col-6"><label>Email</label><input id="seEmail" name="email" type="email" class="form-control"></div><div class="col-12"><label>Address</label><textarea id="seAddress" name="address" class="form-control"></textarea></div></div></div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal"><%= t('cancel') %></button><button class="btn btn-primary" type="submit">Save Changes</button></div></form></div></div></div>
+<% } %>
+
+<script>
+(function () {
+  document.querySelectorAll('.js-supplier-edit').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var s = JSON.parse(btn.dataset.supplier);
+      document.getElementById('supplierEditForm').action = '/suppliers/update/' + s.id;
+      document.getElementById('seName').value = s.name || '';
+      document.getElementById('sePhone').value = s.phone || '';
+      document.getElementById('seEmail').value = s.email || '';
+      document.getElementById('seAddress').value = s.address || '';
+      bootstrap.Modal.getOrCreateInstance(document.getElementById('supplierEditModal')).show();
+    });
+  });
+
+  document.querySelectorAll('.js-supplier-delete').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var id = btn.dataset.id, name = btn.dataset.name;
+      confirmActionModal('Disable supplier "' + name + '"?', function () {
+        fetch('/suppliers/delete/' + id, { method: 'POST', headers: { 'Accept': 'application/json' } })
+          .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+          .then(function (res) {
+            if (!res.ok || !res.d.success) throw new Error((res.d && (res.d.message || res.d.error)) || 'Disable failed');
+            showToast('Supplier disabled.', 'success');
+            setTimeout(function () { location.reload(); }, 350);
+          })
+          .catch(function (e) { showToast(e.message, 'danger'); });
+      }, { title: 'Disable Supplier', confirmText: 'Disable', btnClass: 'btn-danger' });
+    });
+  });
+})();
+</script>

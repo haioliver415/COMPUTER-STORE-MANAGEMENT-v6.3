@@ -1,5 +1,6 @@
 node_modules/
 config/database.json
+config/session-secret.key
 backups/
 .env
 .env.*

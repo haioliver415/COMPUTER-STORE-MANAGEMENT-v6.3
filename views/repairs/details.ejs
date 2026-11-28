@@ -1,5 +1,203 @@
-<div class="page-heading d-flex justify-content-between align-items-center flex-wrap gap-2"><div><h2 class="mb-1"><i class="bi bi-wrench"></i> <%= repairs.ticket_code %></h2><div class="text-muted"><%= repairs.customer_name %> · <%= repairs.customer_phone||'-' %></div></div><div class="d-flex gap-2"><a href="/repairs" class="btn btn-outline-secondary">Back</a><a target="_blank" href="/repairs/print/<%= repairs.id %>" class="btn btn-outline-primary"><i class="bi bi-printer"></i> Print</a></div></div>
-<div class="row g-3"><div class="col-lg-8"><div class="card mb-3"><div class="card-header"><h5>Repair Information</h5></div><div class="card-body py-3"><div class="row g-2 info-grid"><div class="col-md-6"><span class="info-label">Customer</span><strong><%= repairs.customer_name %></strong></div><div class="col-md-6"><span class="info-label">Phone</span><strong><%= repairs.customer_phone||'-' %></strong></div><div class="col-md-6"><span class="info-label">Device</span><strong><%= repairs.device_type %> · <%= repairs.device_model||'-' %></strong></div><div class="col-md-6"><span class="info-label">Received Items</span><strong><%= repairs.received_items||'-' %></strong></div><div class="col-12"><span class="info-label">Issue</span><div><%= repairs.issue_description %></div></div></div></div></div>
-<div class="card"><div class="card-header"><h5>Update Repair</h5></div><div class="card-body"><form method="POST" action="/repairs/update/<%= repairs.id %>" id="repairUpdateForm"><div class="row g-2 compact-form"><div class="col-md-4"><label>Status</label><select name="status" class="form-select" <%= canManage?'':'disabled' %>><% ['received','diagnosing','repairing','ready','finished','delivered'].forEach(function(s){ %><option value="<%= s %>" <%= repairs.status===s?'selected':'' %>><%= s %></option><% }) %></select></div><div class="col-md-4"><label>Technician</label><select name="assigned_technician_id" class="form-select" <%= canManage?'':'disabled' %>><option value="">Unassigned</option><% technicians.forEach(function(t){ %><option value="<%= t.id %>" <%= Number(repairs.assigned_technician_id)===Number(t.id)?'selected':'' %>><%= t.name %></option><% }) %></select></div><div class="col-md-2"><label>Service Fee</label><input name="service_fee" id="detailServiceFee" type="number" min="0" step="0.01" value="<%= repairs.service_fee||0 %>" class="form-control repair-detail-price" <%= canPrice?'':'readonly' %>></div><div class="col-md-2"><label>Parts Cost</label><input name="parts_cost" id="detailPartsCost" type="number" min="0" step="0.01" value="<%= repairs.parts_cost||0 %>" class="form-control repair-detail-price" <%= canPrice?'':'readonly' %>></div><div class="col-12"><label>Notes</label><textarea name="notes" rows="2" class="form-control" <%= canManage?'':'readonly' %>><%= repairs.notes||'' %></textarea></div></div><div class="repair-total-strip mt-2"><span>Repair total</span><strong id="detailRepairTotal"><%= money((Number(repairs.service_fee)||0)+(Number(repairs.parts_cost)||0)) %></strong><small>Service Fee + Parts Cost</small></div><% if(canManage){ %><div class="mt-3 d-flex justify-content-end"><button class="btn btn-primary">Save Update</button></div><% } %></form></div></div></div>
-<div class="col-lg-4"><div class="card mb-3"><div class="card-header"><h5>Summary</h5></div><div class="card-body compact-summary"><div><span>Status</span><span class="badge bg-info"><%= repairs.status %></span></div><div><span>Service Fee</span><strong><%= money(repairs.service_fee||0) %></strong></div><div><span>Parts Cost</span><strong><%= money(repairs.parts_cost||0) %></strong></div><div class="summary-total"><span>Total</span><strong><%= money((Number(repairs.service_fee)||0)+(Number(repairs.parts_cost)||0)) %></strong></div><div><span>Technician</span><strong><%= repairs.tech_name||'Unassigned' %></strong></div><% if(invoice){ %><div><span>Invoice</span><strong><%= invoice.invoice_code %></strong></div><% } %></div></div><div class="card"><div class="card-header"><h5>History</h5></div><div class="card-body p-0"><div class="list-group list-group-flush repair-history"><% events.forEach(function(e){ %><div class="list-group-item"><div class="d-flex justify-content-between gap-2"><strong><%= e.event_type %></strong><small class="text-muted text-nowrap"><%= new Date(e.created_at).toLocaleString() %></small></div><div class="small"><%= e.details||'-' %></div><div class="small text-muted"><%= e.user_name||'System' %></div></div><% }) %></div></div></div></div></div>
-<script>function updateRepairTotal(){var a=Number(detailServiceFee.value)||0,b=Number(detailPartsCost.value)||0;detailRepairTotal.textContent='$'+(a+b).toFixed(2)}document.querySelectorAll('.repair-detail-price').forEach(x=>x.addEventListener('input',updateRepairTotal));</script>
+<% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success"><%= success %></div><% } %>
+<% if (typeof errorMessage !== 'undefined' && errorMessage) { %><div class="alert alert-danger"><%= errorMessage %></div><% } %>
+
+<div class="page-heading d-flex justify-content-between align-items-center flex-wrap gap-2">
+  <div><h2 class="mb-1"><i class="bi bi-wrench"></i> <%= repairs.ticket_code %></h2><div class="text-muted"><%= repairs.customer_name %> · <%= repairs.customer_phone||'-' %></div></div>
+  <div class="d-flex gap-2"><a href="/repairs" class="btn btn-outline-secondary"><i class="bi bi-arrow-left"></i> Back</a><a target="_blank" href="/repairs/print/<%= repairs.id %>" class="btn btn-outline-primary"><i class="bi bi-printer"></i> <%= t('print') %></a></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card mb-3">
+      <div class="card-header"><h5>Repair Information</h5></div>
+      <div class="card-body py-3">
+        <div class="row g-2 info-grid">
+          <div class="col-md-6"><span class="info-label">Customer</span><strong><%= repairs.customer_name %></strong></div>
+          <div class="col-md-6"><span class="info-label">Phone</span><strong><%= repairs.customer_phone||'-' %></strong></div>
+          <div class="col-md-6"><span class="info-label">Device</span><strong><%= repairs.device_type %> · <%= repairs.device_model||'-' %></strong></div>
+          <div class="col-md-6"><span class="info-label">Received Items</span><strong><%= repairs.received_items||'-' %></strong></div>
+          <div class="col-12"><span class="info-label">Issue</span><div><%= repairs.issue_description %></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-header"><h5><i class="bi bi-cpu"></i> Inventory Spare Parts Used</h5></div>
+      <div class="card-body">
+        <% if (canManage && repairs.status !== 'delivered') { %>
+          <form method="POST" action="/repairs/<%= repairs.id %>/parts/add" class="row g-2 align-items-end mb-3" id="addRepairPartForm">
+            <div class="col-md-5">
+              <label class="form-label">Spare Part (from Inventory)</label>
+              <select name="product_id" id="repairPartProduct" class="form-select product-search-select" data-restrict-options="1" data-placeholder="Search in-stock product" onchange="loadRepairPartUnits()" required>
+                <option value="">Select product</option>
+                <% (stockProducts||[]).forEach(function(p){ %>
+                  <option value="<%= p.id %>" data-price="<%= p.sell_price %>" data-tracking="<%= p.tracking_mode %>"><%= p.name %> · <%= p.product_code||'-' %> (Stock <%= p.stock_qty %>)</option>
+                <% }) %>
+              </select>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label">Serial / Unit</label>
+              <select name="inventory_unit_id" id="repairPartUnit" class="form-select"><option value="">Auto oldest</option></select>
+            </div>
+            <div class="col-md-2">
+              <label class="form-label">Unit Price</label>
+              <input type="number" name="unit_cost" id="repairPartPrice" min="0" step="0.01" value="0" class="form-control" <%= canPrice?'':'readonly' %>>
+            </div>
+            <div class="col-md-2">
+              <button class="btn btn-outline-primary w-100" type="submit"><i class="bi bi-plus"></i> Add</button>
+            </div>
+          </form>
+        <% } %>
+
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Part</th><th>Serial / Unit</th><th class="text-center">Qty</th><th class="text-end">Price</th><% if(canManage && repairs.status!=='delivered'){ %><th class="text-end"></th><% } %></tr></thead>
+            <tbody>
+              <% (parts||[]).forEach(function(pt){ %>
+                <tr>
+                  <td><strong><%= pt.product_name %></strong><div class="small text-muted"><code><%= pt.product_code||'-' %></code></div></td>
+                  <td><code><%= pt.serial_number || pt.internal_code || '-' %></code></td>
+                  <td class="text-center"><%= pt.quantity %></td>
+                  <td class="text-end fw-semibold"><%= money(pt.subtotal) %></td>
+                  <% if(canManage && repairs.status!=='delivered'){ %>
+                    <td class="text-end">
+                      <form method="POST" action="/repairs/<%= repairs.id %>/parts/<%= pt.id %>/remove" class="d-inline">
+                        <button class="btn btn-sm btn-outline-danger" type="submit" title="Return to stock"><i class="bi bi-arrow-return-left"></i></button>
+                      </form>
+                    </td>
+                  <% } %>
+                </tr>
+              <% }) %>
+              <% if(!(parts||[]).length){ %>
+                <tr><td colspan="5" class="text-center text-muted py-2 small">No inventory spare parts attached.</td></tr>
+              <% } %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h5>Update Repair</h5></div>
+      <div class="card-body">
+        <form method="POST" action="/repairs/update/<%= repairs.id %>" id="repairUpdateForm">
+          <div class="row g-2 compact-form">
+            <div class="col-md-3">
+              <label>Status</label>
+              <select name="status" class="form-select" <%= canManage?'':'disabled' %>>
+                <% ['received','diagnosing','repairing','ready','finished','delivered'].forEach(function(s){ %>
+                  <option value="<%= s %>" <%= repairs.status===s?'selected':'' %>><%= s %></option>
+                <% }) %>
+              </select>
+            </div>
+            <div class="col-md-3">
+              <label>Technician</label>
+              <select name="assigned_technician_id" class="form-select" <%= canManage?'':'disabled' %>>
+                <option value="">Unassigned</option>
+                <% technicians.forEach(function(t){ %><option value="<%= t.id %>" <%= Number(repairs.assigned_technician_id)===Number(t.id)?'selected':'' %>><%= t.name %></option><% }) %>
+              </select>
+            </div>
+            <div class="col-md-3">
+              <label>Service Fee</label>
+              <input name="service_fee" id="detailServiceFee" type="number" min="0" step="0.01" value="<%= repairs.service_fee||0 %>" class="form-control repair-detail-price" <%= canPrice?'':'readonly' %>>
+            </div>
+            <div class="col-md-3">
+              <label>External / Extra Parts</label>
+              <input name="external_parts_cost" id="detailExternalParts" type="number" min="0" step="0.01" value="<%= repairs.external_parts_cost||0 %>" class="form-control repair-detail-price" <%= canPrice?'':'readonly' %>>
+            </div>
+            <div class="col-12">
+              <label>Notes</label>
+              <textarea name="notes" rows="2" class="form-control" <%= canManage?'':'readonly' %>><%= repairs.notes||'' %></textarea>
+            </div>
+          </div>
+          <div class="repair-total-strip mt-2">
+            <span>Repair total</span>
+            <strong id="detailRepairTotal"><%= money((Number(repairs.service_fee)||0)+(Number(repairs.parts_cost)||0)) %></strong>
+            <small>Service Fee (<span id="lblFee"><%= money(repairs.service_fee||0) %></span>) + Stock Parts (<%= money(stockPartsTotal||0) %>) + External Parts (<span id="lblExtParts"><%= money(repairs.external_parts_cost||0) %></span>)</small>
+          </div>
+          <% if(canManage){ %><div class="mt-3 d-flex justify-content-end"><button class="btn btn-primary" type="submit">Save Update</button></div><% } %>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card mb-3">
+      <div class="card-header"><h5>Summary</h5></div>
+      <div class="card-body compact-summary">
+        <div><span>Status</span><span class="badge bg-info"><%= repairs.status %></span></div>
+        <div><span>Service Fee</span><strong><%= money(repairs.service_fee||0) %></strong></div>
+        <div><span>Stock Parts</span><strong><%= money(stockPartsTotal||0) %></strong></div>
+        <div><span>External Parts</span><strong><%= money(repairs.external_parts_cost||0) %></strong></div>
+        <div class="summary-total"><span>Total</span><strong><%= money((Number(repairs.service_fee)||0)+(Number(repairs.parts_cost)||0)) %></strong></div>
+        <div><span>Technician</span><strong><%= repairs.tech_name||'Unassigned' %></strong></div>
+        <% if(invoice){ %><div><span>Invoice</span><strong><code><%= invoice.invoice_code %></code></strong></div><% } %>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header"><h5>History</h5></div>
+      <div class="card-body p-0">
+        <div class="list-group list-group-flush repair-history">
+          <% events.forEach(function(e){ %>
+            <div class="list-group-item">
+              <div class="d-flex justify-content-between gap-2"><strong><%= e.event_type %></strong><small class="text-muted text-nowrap"><%= new Date(e.created_at).toLocaleString() %></small></div>
+              <div class="small"><%= e.details||'-' %></div>
+              <div class="small text-muted"><%= e.user_name||'System' %></div>
+            </div>
+          <% }) %>
+          <% if(!events.length){ %><div class="list-group-item text-center text-muted small py-3">No repair events yet.</div><% } %>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+var STOCK_PARTS_TOTAL = Number(<%= Number(stockPartsTotal)||0 %>) || 0;
+
+function updateRepairTotal() {
+  var feeEl = document.getElementById('detailServiceFee');
+  var extEl = document.getElementById('detailExternalParts');
+  var totEl = document.getElementById('detailRepairTotal');
+  var a = Number(feeEl ? feeEl.value : 0) || 0;
+  var b = Number(extEl ? extEl.value : 0) || 0;
+  if (totEl) totEl.textContent = moneyFmt(a + STOCK_PARTS_TOTAL + b);
+  var lblFee = document.getElementById('lblFee');
+  var lblExt = document.getElementById('lblExtParts');
+  if (lblFee) lblFee.textContent = moneyFmt(a);
+  if (lblExt) lblExt.textContent = moneyFmt(b);
+}
+document.querySelectorAll('.repair-detail-price').forEach(function (x) { x.addEventListener('input', updateRepairTotal); });
+
+function loadRepairPartUnits() {
+  var sel = document.getElementById('repairPartProduct');
+  var unitSel = document.getElementById('repairPartUnit');
+  var priceInp = document.getElementById('repairPartPrice');
+  if (!sel || !unitSel) return;
+  var opt = sel.selectedOptions[0];
+  if (!sel.value) {
+    unitSel.innerHTML = '<option value="">Auto oldest</option>';
+    unitSel.required = false;
+    if (priceInp) priceInp.value = '0';
+    return;
+  }
+  if (opt && opt.dataset.price !== undefined && priceInp) {
+    priceInp.value = Number(opt.dataset.price || 0).toFixed(2);
+  }
+  unitSel.innerHTML = '<option value="">Loading...</option>';
+  fetch('/repairs/part-units/' + sel.value, { headers: { 'Accept': 'application/json' } })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (!d.success) throw new Error(d.error || 'Load failed');
+      var req = d.product.tracking_mode === 'required';
+      unitSel.required = req;
+      var head = req ? '<option value="">-- Select Serial / Unit --</option>' : '<option value="">Auto oldest unit</option>';
+      unitSel.innerHTML = head + d.units.map(function (u) {
+        return '<option value="' + Number(u.id) + '">' + escapeHtml((u.serial_number ? u.serial_number + ' · ' : '') + u.internal_code) + '</option>';
+      }).join('');
+    })
+    .catch(function (e) {
+      unitSel.innerHTML = '<option value="">' + escapeHtml(e.message) + '</option>';
+    });
+}
+</script>

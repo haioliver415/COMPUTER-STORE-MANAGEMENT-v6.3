@@ -2,40 +2,165 @@
 <html lang="<%= lang==='km'?'km':'en' %>">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
-  <title><%= pageTitle||'Computer Store Management System' %></title>
+  <meta name="csrf-token" content="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+  <title><%= pageTitle || 'Computer Store Management System' %></title>
   <link href="/vendor/bootstrap.min.css" rel="stylesheet">
   <link href="/css/icons.css" rel="stylesheet">
   <link href="/css/style.css" rel="stylesheet">
+  <script>
+    window.STORE_CONFIG = <%- JSON.stringify({
+      currencySymbol: settings.currency_symbol || '$',
+      currencyCode: settings.currency_code || 'USD',
+      secondSymbol: settings.second_currency_symbol || '៛',
+      secondCode: settings.second_currency_code || 'KHR',
+      exchangeRate: Number(settings.exchange_rate) || 4100,
+      taxRate: Number(settings.tax_rate) || 0,
+      language: lang === 'km' ? 'km' : 'en'
+    }).replace(/</g, '\\u003c') %>;
+  </script>
   <script src="/js/app.js"></script>
 </head><body>
-<% var role=user&&user.role; var manager=['admin','manager'].includes(role); %>
-<aside class="sidebar"><div class="sidebar-header"><div class="logo-icon"><i class="bi bi-shop"></i></div><div class="logo-text">CSMS<small>Store Management</small></div></div><nav class="sidebar-nav">
-<% if(manager){ %>
-  <div class="nav-section-title"><%= t('main') %></div>
-  <% if(hasAccess('dashboard')){ %><a href="/dashboard" class="nav-item <%= activePage==='dashboard'?'active':'' %>"><i class="bi bi-speedometer2"></i><span><%= t('dashboard') %></span></a><% } %>
-  <% if(hasAccess('pos')){ %><a href="/pos" class="nav-item <%= activePage==='pos'?'active':'' %>"><i class="bi bi-cart"></i><span><%= t('pos') %></span></a><% } %>
-  <div class="nav-section-title"><%= t('management') %></div>
-  <% if(hasAccess('products')){ %><a href="/products" class="nav-item <%= activePage==='products'?'active':'' %>"><i class="bi bi-box-seam"></i><span><%= t('products') %></span></a><% } %>
-  <% if(hasAccess('inventory')){ %><a href="/inventory" class="nav-item <%= activePage==='inventory'?'active':'' %>"><i class="bi bi-boxes"></i><span><%= t('stock_control') %></span></a><% } %>
-  <% if(hasAccess('suppliers')){ %><a href="/suppliers/purchases" class="nav-item <%= activePage==='purchases'?'active':'' %>"><i class="bi bi-bag-check"></i><span><%= t('purchases') %></span></a><a href="/suppliers" class="nav-item <%= activePage==='suppliers'?'active':'' %>"><i class="bi bi-truck"></i><span><%= t('suppliers') %></span></a><% } %>
-  <% if(hasAccess('customers')){ %><a href="/customers" class="nav-item <%= activePage==='customers'?'active':'' %>"><i class="bi bi-people"></i><span><%= t('customers') %></span></a><% } %>
-  <% if(hasAccess('repairs')){ %><a href="/repairs" class="nav-item <%= activePage==='repairs'?'active':'' %>"><i class="bi bi-wrench"></i><span><%= t('repairs') %></span></a><% } %>
-  <% if(hasAccess('after_sales')){ %><a href="/after-sales" class="nav-item <%= activePage==='after-sales'?'active':'' %>"><i class="bi bi-shield-check"></i><span><%= t('warranty') %></span></a><% } %>
-  <% if(hasAccess('reports')){ %><div class="nav-section-title"><%= t('analytics') %></div><a href="/reports" class="nav-item <%= activePage==='reports'?'active':'' %>"><i class="bi bi-graph-up"></i><span><%= t('reports') %></span></a><% } %>
-<% } %>
-<% if(role==='cashier' && hasAccess('pos')){ %><div class="nav-section-title">Sale</div><a href="/pos" class="nav-item <%= activePage==='pos'?'active':'' %>"><i class="bi bi-cart"></i><span><%= t('pos') %></span></a><% } %>
-<% if(role==='technician' && hasAccess('repairs')){ %><div class="nav-section-title">Technician</div><a href="/repairs" class="nav-item <%= activePage==='repairs'?'active':'' %>"><i class="bi bi-wrench"></i><span><%= t('repairs') %></span></a><% } %>
-<% if(role==='stock'){ %><div class="nav-section-title">Stock</div><% if(hasAccess('inventory')){ %><a href="/inventory" class="nav-item <%= activePage==='inventory'?'active':'' %>"><i class="bi bi-boxes"></i><span><%= t('stock_control') %></span></a><% } %><% if(hasAccess('after_sales')){ %><a href="/after-sales" class="nav-item <%= activePage==='after-sales'?'active':'' %>"><i class="bi bi-search"></i><span><%= t('warranty') %></span></a><% } %><% if(hasAccess('reports')){ %><a href="/reports" class="nav-item <%= activePage==='reports'?'active':'' %>"><i class="bi bi-clipboard-data"></i><span><%= t('stock_report') %></span></a><% } %><% } %>
-<% if(role==='admin' && hasAccess('settings')){ %><div class="nav-section-title"><%= t('system') %></div><a href="/settings" class="nav-item <%= activePage==='settings'?'active':'' %>"><i class="bi bi-gear"></i><span><%= t('settings') %></span></a><% } %>
-</nav></aside>
+<% var role = user && user.role; %>
+<div class="sidebar-backdrop" id="sidebarBackdrop" onclick="toggleMobileSidebar(false)"></div>
+<aside class="sidebar">
+  <div class="sidebar-header">
+    <div class="logo-icon"><i class="bi bi-shop"></i></div>
+    <div class="logo-text"><%= settings.store_name || 'CSMS' %><small><%= t('store_management') %></small></div>
+  </div>
+  <nav class="sidebar-nav">
+    <% if (hasAccess('dashboard') || hasAccess('pos')) { %>
+      <div class="nav-section-title"><%= t('main') %></div>
+      <% if (hasAccess('dashboard')) { %><a href="/dashboard" class="nav-item <%= activePage==='dashboard'?'active':'' %>"><i class="bi bi-speedometer2"></i><span><%= t('dashboard') %></span></a><% } %>
+      <% if (hasAccess('pos')) { %><a href="/pos" class="nav-item <%= activePage==='pos'?'active':'' %>"><i class="bi bi-cart"></i><span><%= t('pos') %></span></a><% } %>
+    <% } %>
+
+    <% if (hasAccess('products') || hasAccess('inventory') || hasAccess('suppliers') || hasAccess('customers') || hasAccess('repairs') || hasAccess('after_sales')) { %>
+      <div class="nav-section-title"><%= t('management') %></div>
+      <% if (hasAccess('products')) { %><a href="/products" class="nav-item <%= activePage==='products'?'active':'' %>"><i class="bi bi-box-seam"></i><span><%= t('products') %></span></a><% } %>
+      <% if (hasAccess('inventory')) { %><a href="/inventory" class="nav-item <%= activePage==='inventory'?'active':'' %>"><i class="bi bi-boxes"></i><span><%= t('stock_control') %></span></a><% } %>
+      <% if (hasAccess('suppliers')) { %>
+        <a href="/suppliers/purchases" class="nav-item <%= activePage==='purchases'?'active':'' %>"><i class="bi bi-bag-check"></i><span><%= t('purchases') %></span></a>
+        <a href="/suppliers" class="nav-item <%= activePage==='suppliers'?'active':'' %>"><i class="bi bi-truck"></i><span><%= t('suppliers') %></span></a>
+      <% } %>
+      <% if (hasAccess('customers')) { %><a href="/customers" class="nav-item <%= activePage==='customers'?'active':'' %>"><i class="bi bi-people"></i><span><%= t('customers') %></span></a><% } %>
+      <% if (hasAccess('repairs')) { %><a href="/repairs" class="nav-item <%= activePage==='repairs'?'active':'' %>"><i class="bi bi-wrench"></i><span><%= t('repairs') %></span></a><% } %>
+      <% if (hasAccess('after_sales')) { %><a href="/after-sales" class="nav-item <%= activePage==='after-sales'?'active':'' %>"><i class="bi bi-shield-check"></i><span><%= t('warranty') %></span></a><% } %>
+    <% } %>
+
+    <% if (hasAccess('reports')) { %>
+      <div class="nav-section-title"><%= t('analytics') %></div>
+      <a href="/reports" class="nav-item <%= activePage==='reports'?'active':'' %>"><i class="bi bi-graph-up"></i><span><%= role==='stock' ? t('stock_report') : t('reports') %></span></a>
+    <% } %>
+
+    <% if (role === 'admin' && hasAccess('settings')) { %>
+      <div class="nav-section-title"><%= t('system') %></div>
+      <a href="/settings" class="nav-item <%= activePage==='settings'?'active':'' %>"><i class="bi bi-gear"></i><span><%= t('settings') %></span></a>
+    <% } %>
+  </nav>
+</aside>
+
 <main class="main-content">
-  <div class="top-header"><div><div class="page-title"><%= pageTitle||'Dashboard' %></div><div class="breadcrumb"><span><%= role %></span><span>/</span><span><%= pageTitle||'' %></span></div></div><div class="header-actions"><div class="dropdown"><button class="user-profile dropdown-toggle bg-white" type="button" data-bs-toggle="dropdown"><div class="user-avatar"><%= user.name.charAt(0) %></div><div class="user-info text-start"><div class="name"><%= user.name %></div><div class="role"><%= user.role %></div></div></button><ul class="dropdown-menu dropdown-menu-end shadow"><li><span class="dropdown-item-text small text-muted"><%= user.email %></span></li><li><hr class="dropdown-divider"></li><li><form method="POST" action="/auth/logout" class="m-0"><button class="dropdown-item text-danger" type="submit"><i class="bi bi-box-arrow-right me-2"></i><%= t('sign_out') %></button></form></li></ul></div></div></div>
-  <div class="page-content"><% if(typeof error!=='undefined'&&error){ %><div class="alert alert-danger"><%= error %></div><% } %><%- body %></div>
+  <div class="top-header">
+    <div class="d-flex align-items-center gap-2">
+      <button type="button" class="mobile-nav-btn" onclick="toggleMobileSidebar()" aria-label="Menu"><i class="bi bi-list"></i></button>
+      <div>
+        <div class="page-title"><%= pageTitle || 'Dashboard' %></div>
+        <div class="breadcrumb"><span><%= role %></span><span>/</span><span><%= pageTitle || '' %></span></div>
+      </div>
+    </div>
+    <div class="header-actions">
+      <div class="dropdown">
+        <button class="user-profile dropdown-toggle bg-white" type="button" data-bs-toggle="dropdown">
+          <div class="user-avatar"><%= user && user.name ? user.name.charAt(0).toUpperCase() : 'U' %></div>
+          <div class="user-info text-start"><div class="name"><%= user ? user.name : '' %></div><div class="role"><%= user ? user.role : '' %></div></div>
+        </button>
+        <ul class="dropdown-menu dropdown-menu-end shadow">
+          <li><span class="dropdown-item-text small text-muted"><%= user ? user.email : '' %></span></li>
+          <li><hr class="dropdown-divider"></li>
+          <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#changePasswordModal"><i class="bi bi-key me-2"></i><%= t('change_password') %></button></li>
+          <li>
+            <form method="POST" action="/auth/logout" class="m-0">
+              <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+              <button class="dropdown-item text-danger" type="submit"><i class="bi bi-box-arrow-right me-2"></i><%= t('sign_out') %></button>
+            </form>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="page-content"><% if (typeof error !== 'undefined' && error) { %><div class="alert alert-danger"><%= error %></div><% } %><%- body %></div>
 </main>
+
 <div class="toast-container" id="toastContainer"></div>
-<div class="modal fade" id="confirmModal" tabindex="-1"><div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content"><div class="modal-header"><h5><i class="bi bi-exclamation-triangle text-warning"></i> Confirm</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><p id="confirmMsg" class="mb-0"></p></div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal"><%= t('cancel') %></button><button type="button" class="btn btn-danger" id="confirmAction"><%= t('delete') %></button></div></div></div></div>
+
+<div class="modal fade" id="confirmModal" tabindex="-1">
+  <div class="modal-dialog modal-sm modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5><i class="bi bi-exclamation-triangle text-warning"></i> <span id="confirmTitleText"><%= t('confirm') %></span></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body"><p id="confirmMsg" class="mb-0"></p></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal"><%= t('cancel') %></button>
+        <button type="button" class="btn btn-danger" id="confirmAction" data-default-label="<%= t('delete') %>"><%= t('delete') %></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="changePasswordModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered modal-sm">
+    <div class="modal-content">
+      <form id="changePasswordForm">
+        <div class="modal-header">
+          <h5 class="mb-0"><i class="bi bi-key"></i> <%= t('change_password') %></h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-2"><label class="form-label">Current Password</label><input type="password" name="current_password" class="form-control" required autocomplete="current-password"></div>
+          <div class="mb-2"><label class="form-label">New Password (min 6)</label><input type="password" name="new_password" minlength="6" class="form-control" required autocomplete="new-password"></div>
+          <div><label class="form-label">Confirm New Password</label><input type="password" name="confirm_password" minlength="6" class="form-control" required autocomplete="new-password"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light" data-bs-dismiss="modal"><%= t('cancel') %></button>
+          <button type="submit" class="btn btn-primary" id="changePasswordBtn"><%= t('save') %></button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
 <script src="/vendor/bootstrap.bundle.min.js"></script>
 <script>
-var confirmCallback=null;document.getElementById('confirmAction').addEventListener('click',function(){var m=bootstrap.Modal.getInstance(document.getElementById('confirmModal'));if(m)m.hide();if(confirmCallback){var cb=confirmCallback;confirmCallback=null;cb()}});function confirmDelete(msg,cb){confirmMsg.textContent=msg;confirmCallback=cb;bootstrap.Modal.getOrCreateInstance(confirmModal).show()}function showToast(message,type){type=type||'primary';var el=document.createElement('div');el.className='toast show toast-'+type;el.innerHTML='<span class="toast-message"></span>';el.querySelector('.toast-message').textContent=message;toastContainer.appendChild(el);setTimeout(function(){el.remove()},3500)}
+(function () {
+  var cpForm = document.getElementById('changePasswordForm');
+  if (!cpForm) return;
+  cpForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var btn = document.getElementById('changePasswordBtn');
+    if (btn) btn.disabled = true;
+    var fd = new FormData(cpForm);
+    fetch('/auth/change-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({
+        current_password: fd.get('current_password'),
+        new_password: fd.get('new_password'),
+        confirm_password: fd.get('confirm_password')
+      })
+    })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (res) {
+        if (!res.ok || !res.d.success) throw new Error((res.d && res.d.message) || 'Password update failed');
+        showToast(res.d.message || 'Password updated.', 'success');
+        cpForm.reset();
+        var m = bootstrap.Modal.getInstance(document.getElementById('changePasswordModal'));
+        if (m) m.hide();
+      })
+      .catch(function (err) { showToast(err.message, 'danger'); })
+      .finally(function () { if (btn) btn.disabled = false; });
+  });
+})();
 </script>
 </body></html>
